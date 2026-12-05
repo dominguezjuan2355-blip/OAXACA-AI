@@ -75,6 +75,8 @@ export default function App() {
   const recorderRef = useRef(null);
   const chunksRef = useRef([]);
 
+  useEffect(() => { if (videoRef.current) videoRef.current.muted = muted; }, [muted]);
+
   useEffect(() => () => {
     const uniqueUrls = [...new Set(clipQueueRef.current.map(clip => clip.url))];
     uniqueUrls.forEach(itemUrl => URL.revokeObjectURL(itemUrl));
