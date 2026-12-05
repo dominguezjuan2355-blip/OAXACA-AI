@@ -141,19 +141,28 @@ export default function App() {
           video.currentTime = start;
         });
       }
+      video.volume = volume;
+      video.playbackRate = playbackSpeed;
       const sourceStream = capture.call(video);
       const canvas = document.createElement('canvas');
       const sourceWidth = video.videoWidth || 1280, sourceHeight = video.videoHeight || 720;
-      const scale = Math.min(1, 1280 / sourceWidth);
-      canvas.width = Math.max(2, Math.round(sourceWidth * scale));
-      canvas.height = Math.max(2, Math.round(sourceHeight * scale));
+      const ratios = { '16:9': 16/9, '9:16': 9/16, '1:1': 1 };
+      const ratio = aspectRatio === 'original' ? sourceWidth / sourceHeight : ratios[aspectRatio];
+      const baseWidth = aspectRatio === 'original' ? sourceWidth : aspectRatio === '9:16' ? 720 : 1280;
+      const baseHeight = aspectRatio === 'original' ? sourceHeight : Math.round(baseWidth / ratio);
+      const scale = Math.min(1, 1280 / baseWidth, 1920 / baseHeight);
+      canvas.width = Math.max(2, Math.round(baseWidth * scale));
+      canvas.height = Math.max(2, Math.round(baseHeight * scale));
       const ctx = canvas.getContext('2d');
       if (!ctx || !canvas.captureStream) throw new Error('Tu navegador no permite crear el video con textos incrustados.');
       const stream = canvas.captureStream(30);
       sourceStream.getAudioTracks().forEach(track => stream.addTrack(track));
       const recorder = new MediaRecorder(stream, { mimeType }); recorderRef.current = recorder;
       const drawFrame = () => {
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const fit = Math.min(canvas.width / sourceWidth, canvas.height / sourceHeight);
+        const drawWidth = sourceWidth * fit, drawHeight = sourceHeight * fit;
+        ctx.drawImage(video, (canvas.width - drawWidth) / 2, (canvas.height - drawHeight) / 2, drawWidth, drawHeight);
         const activeCaption = subtitles.find(item => video.currentTime >= item.start && video.currentTime <= item.end);
         const drawLabel = (label, y, fontSize, background) => {
           if (!label) return;
@@ -183,8 +192,8 @@ export default function App() {
         const a = document.createElement('a'); a.href = downloadUrl; a.download = (file.name.replace(/\\.[^.]+$/, '') || 'oaxaca-ai') + '-editado.webm';
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
         stream.getTracks().forEach(track => track.stop()); sourceStream.getTracks().forEach(track => track.stop());
-        setExporting(false); setPlaying(false);
-        setMessage('¡Exportación terminada! El video incluye los subtítulos y el texto superpuesto.');
+        setExporting(false); setPlaying(false); video.playbackRate = playbackSpeed;
+        setMessage('¡Exportación terminada! Se aplicaron el texto, subtítulos y formato de lienzo seleccionados.');
       };
       recorder.start(250); frameRef.current = requestAnimationFrame(drawFrame);
       video.ontimeupdate = () => {
@@ -221,6 +230,15 @@ export default function App() {
               <button className="secondary-button export-button" disabled={exporting || end <= start} onClick={exportClip}>{exporting ? <><Pause size={15}/> Exportando…</> : <><Download size={15}/> Exportar recorte</>}</button>
               <p>Duración del recorte: {Math.max(0,end-start).toFixed(1)} segundos. Exportación WebM en tiempo real.</p>
             </div> : <div className="track-empty">Importa un video para activar el recorte.</div>}
+          </div>
+          <div className="timeline-card media-controls">
+            <div className="timeline-title"><div><AudioLines size={16}/><b>Audio y reproducción</b></div><span>Controles locales</span></div>
+            <div className="media-control-grid">
+              <label>VOLUMEN · {Math.round(volume * 100)}%<input type="range" min="0" max="1" step="0.05" value={volume} onChange={e => { const value = Number(e.target.value); setVolume(value); if (videoRef.current) videoRef.current.volume = value; }}/></label>
+              <label>VELOCIDAD<select value={playbackSpeed} onChange={e => { const value = Number(e.target.value); setPlaybackSpeed(value); if (videoRef.current) videoRef.current.playbackRate = value; }}><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1× normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+              <label>FORMATO DEL LIENZO<select value={aspectRatio} onChange={e => setAspectRatio(e.target.value)}><option value="original">Original</option><option value="16:9">Horizontal 16:9</option><option value="9:16">Vertical 9:16</option><option value="1:1">Cuadrado 1:1</option></select></label>
+            </div>
+            <p className="editor-hint">El volumen y la velocidad también se aplican al exportar. Los formatos distintos al original agregan bandas negras sin cortar el contenido.</p>
           </div>
           <div className="timeline-card subtitle-editor">
             <div className="timeline-title"><div><Captions size={16}/><b>Editor de subtítulos</b></div><span>{subtitles.length} pistas</span></div>
