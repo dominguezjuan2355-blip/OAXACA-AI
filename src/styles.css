@@ -19,3 +19,6 @@
 /* Milestone 0.6.0 local editing controls */
 .toggle-label{display:flex!important;flex-direction:row!important;align-items:center;gap:8px!important;letter-spacing:0!important;font-size:10px!important;color:#c5c6d2!important}.toggle-label input{accent-color:#a88cff;width:16px;height:16px}.project-tools .subtitle-actions{grid-template-columns:1fr 1fr}.project-tools .subtitle-actions .secondary-button:last-child{grid-column:1/-1}
 @media(max-width:600px){.project-tools .subtitle-actions{grid-template-columns:1fr}.project-tools .subtitle-actions .secondary-button:last-child{grid-column:auto}}
+
+
+.music-volume{display:flex;flex-direction:column;gap:8px;color:#c5c6d2;font-size:10px;letter-spacing:.08em}.music-volume input{width:100%;accent-color:#a88cff}.music-tools .subtitle-actions{grid-template-columns:1fr 1fr}
