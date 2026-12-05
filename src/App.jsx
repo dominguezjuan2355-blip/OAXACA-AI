@@ -67,6 +67,11 @@ export default function App() {
   const [saturation, setSaturation] = useState(100);
   const [fadeIn, setFadeIn] = useState(0);
   const [fadeOut, setFadeOut] = useState(0);
+  const [musicFile, setMusicFile] = useState(null);
+  const [musicUrl, setMusicUrl] = useState('');
+  const [musicVolume, setMusicVolume] = useState(0.35);
+  const musicInputRef = useRef(null);
+  const musicAudioRef = useRef(null);
   const projectRef = useRef(null);
   const frameRef = useRef(0);
   const inputRef = useRef(null);
@@ -80,8 +85,25 @@ export default function App() {
   useEffect(() => () => {
     const uniqueUrls = [...new Set(clipQueueRef.current.map(clip => clip.url))];
     uniqueUrls.forEach(itemUrl => URL.revokeObjectURL(itemUrl));
+    if (musicUrl) URL.revokeObjectURL(musicUrl);
     if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
   }, []);
+
+  function loadMusic(selected) {
+    if (!selected || !selected.type.startsWith('audio/')) { setMessage('Selecciona un archivo de audio compatible.'); return; }
+    if (musicUrl) URL.revokeObjectURL(musicUrl);
+    const nextUrl = URL.createObjectURL(selected);
+    setMusicFile(selected); setMusicUrl(nextUrl);
+    setMessage('Música de fondo cargada localmente. Se mezclará al exportar.');
+    if (musicInputRef.current) musicInputRef.current.value = '';
+  }
+
+  function removeMusic() {
+    if (musicUrl) URL.revokeObjectURL(musicUrl);
+    setMusicFile(null); setMusicUrl('');
+    if (musicAudioRef.current) { musicAudioRef.current.pause(); musicAudioRef.current.removeAttribute('src'); }
+    setMessage('Música de fondo retirada.');
+  }
 
   function loadFiles(selectedFiles) {
     const validFiles = Array.from(selectedFiles || []).filter(item => item.type.startsWith('video/'));
@@ -239,6 +261,13 @@ export default function App() {
       if (!ctx || !canvas.captureStream) throw new Error('Tu navegador no permite crear el video con textos incrustados.');
       const stream = canvas.captureStream(30);
       if (!muted) sourceStream.getAudioTracks().forEach(track => stream.addTrack(track));
+      let musicStream = null;
+      if (musicUrl && musicAudioRef.current) {
+        const music = musicAudioRef.current;
+        music.src = musicUrl; music.currentTime = 0; music.volume = musicVolume; music.loop = true;
+        const musicCapture = music.captureStream || music.mozCaptureStream;
+        if (musicCapture) { musicStream = musicCapture.call(music); musicStream.getAudioTracks().forEach(track => stream.addTrack(track)); }
+      }
       const recorder = new MediaRecorder(stream, { mimeType }); recorderRef.current = recorder;
       const drawFrame = () => {
         ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -287,15 +316,17 @@ export default function App() {
         const a = document.createElement('a'); a.href = downloadUrl; a.download = (file.name.replace(/\\.[^.]+$/, '') || 'oaxaca-ai') + '-editado.webm';
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
         stream.getTracks().forEach(track => track.stop()); sourceStream.getTracks().forEach(track => track.stop());
+        if (musicAudioRef.current) musicAudioRef.current.pause();
         setExporting(false); setPlaying(false); video.playbackRate = playbackSpeed;
         setMessage('¡Exportación terminada! Se aplicaron el texto, subtítulos y formato de lienzo seleccionados.');
       };
       recorder.start(250); frameRef.current = requestAnimationFrame(drawFrame);
+      if (musicUrl && musicAudioRef.current) await musicAudioRef.current.play();
       video.ontimeupdate = () => {
         if (video.currentTime >= end) { video.pause(); video.ontimeupdate = null; if (recorder.state === 'recording') recorder.stop(); }
       };
       await video.play(); setPlaying(true);
-    } catch (error) { setExporting(false); setPlaying(false); setMessage(error?.message || 'No se pudo exportar este video.'); }
+    } catch (error) { if (musicAudioRef.current) musicAudioRef.current.pause(); setExporting(false); setPlaying(false); setMessage(error?.message || 'No se pudo exportar este video.'); }
   }
 
   async function exportSequence() {
@@ -326,6 +357,12 @@ export default function App() {
       if (!sourceStream) throw new Error('Este navegador no permite capturar el audio de los clips.');
       outputStream = canvas.captureStream(30);
       if (!muted) sourceStream.getAudioTracks().forEach(track => outputStream.addTrack(track));
+      let musicStream = null;
+      if (musicUrl && musicAudioRef.current) {
+        const music = musicAudioRef.current; music.src = musicUrl; music.currentTime = 0; music.volume = musicVolume; music.loop = true;
+        const musicCapture = music.captureStream || music.mozCaptureStream;
+        if (musicCapture) { musicStream = musicCapture.call(music); musicStream.getAudioTracks().forEach(track => outputStream.addTrack(track)); }
+      }
       recorder = new MediaRecorder(outputStream, { mimeType }); recorderRef.current = recorder;
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
       const finished = new Promise((resolve, reject) => {
@@ -342,6 +379,7 @@ export default function App() {
         if (recorder?.state === 'recording') raf = requestAnimationFrame(draw);
       };
       recorder.start(250); raf = requestAnimationFrame(draw);
+      if (musicUrl && musicAudioRef.current) await musicAudioRef.current.play();
       for (let index = 0; index < clipQueue.length; index++) {
         const clip = clipQueue[index];
         if (index > 0) {
@@ -379,6 +417,7 @@ export default function App() {
     } finally {
       cancelAnimationFrame(raf);
       outputStream?.getTracks().forEach(track => track.stop());
+      if (musicAudioRef.current) musicAudioRef.current.pause();
       sourceStream?.getTracks().forEach(track => track.stop());
       video.pause(); video.removeAttribute('src'); video.load();
       setExporting(false); setPlaying(false);
@@ -386,7 +425,7 @@ export default function App() {
   }
 
   function saveProjectSettings() {
-    const data = { app: 'OAXACA AI', version: '0.6.0', settings: { start, end, volume, playbackSpeed, aspectRatio, muted, mirror, rotation, brightness, contrast, saturation, fadeIn, fadeOut, overlayText, overlayPosition }, subtitles };
+    const data = { app: 'OAXACA AI', version: '0.8.0', settings: { start, end, volume, playbackSpeed, aspectRatio, muted, mirror, rotation, brightness, contrast, saturation, fadeIn, fadeOut, overlayText, overlayPosition, musicVolume }, subtitles };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const link = document.createElement('a'); const objectUrl = URL.createObjectURL(blob); link.href = objectUrl; link.download = 'oaxaca-ai-proyecto.json'; link.click(); URL.revokeObjectURL(objectUrl);
     setMessage('Configuración del proyecto guardada en JSON. Los videos originales permanecen en tu dispositivo.');
@@ -402,7 +441,7 @@ export default function App() {
       setVolume(Number(v.volume ?? 1)); setPlaybackSpeed(Number(v.playbackSpeed ?? 1)); setAspectRatio(v.aspectRatio || 'original');
       setMuted(Boolean(v.muted)); setMirror(Boolean(v.mirror)); setRotation(Number(v.rotation) || 0);
       setBrightness(Number(v.brightness ?? 100)); setContrast(Number(v.contrast ?? 100)); setSaturation(Number(v.saturation ?? 100));
-      setFadeIn(Number(v.fadeIn) || 0); setFadeOut(Number(v.fadeOut) || 0); setOverlayText(v.overlayText || ''); setOverlayPosition(v.overlayPosition || 'top');
+      setFadeIn(Number(v.fadeIn) || 0); setFadeOut(Number(v.fadeOut) || 0); setMusicVolume(Number(v.musicVolume ?? 0.35)); setOverlayText(v.overlayText || ''); setOverlayPosition(v.overlayPosition || 'top');
       setSubtitles(Array.isArray(data.subtitles) ? data.subtitles : []);
       setMessage('Configuración cargada. Vuelve a importar los videos originales para continuar.');
     } catch (error) { setMessage(error.message || 'No se pudo cargar el proyecto.'); }
@@ -428,7 +467,7 @@ export default function App() {
       <div className="side-label">ESPACIO DE TRABAJO</div>
       <button className="side-link selected"><Clapperboard size={18}/> Editor</button>
       <button className="side-link" onClick={() => setMessage('La biblioteca estará disponible en una siguiente versión.')}><FolderOpen size={18}/> Biblioteca</button>
-      <div className="side-bottom"><div className="privacy-card"><span className="privacy-dot"/> MODO LOCAL<small>Sin subir tus videos</small></div><div className="version">OAXACA AI · v0.7.0</div></div>
+      <div className="side-bottom"><div className="privacy-card"><span className="privacy-dot"/> MODO LOCAL<small>Sin subir tus videos</small></div><div className="version">OAXACA AI · v0.8.0</div></div>
     </aside>
     <section className="main-area">
       <header className="topbar"><div><div className="eyebrow">TU CREATIVIDAD, SIN SUSCRIPCIONES</div><h1>Estudio de video</h1></div><div className="top-actions"><span className="free-pill">100% SIN COSTO</span><button className="icon-button" title="Proyecto"><Layers3 size={18}/></button></div></header>
@@ -474,6 +513,13 @@ export default function App() {
               <label className="toggle-label"><input type="checkbox" checked={mirror} onChange={e => setMirror(e.target.checked)}/> Voltear horizontalmente</label>
             </div>
             <p className="editor-hint">El volumen y la velocidad también se aplican al exportar. Los formatos distintos al original agregan bandas negras sin cortar el contenido.</p>
+          </div>
+          <div className="timeline-card music-tools">
+            <div className="timeline-title"><div><AudioLines size={16}/><b>Música de fondo</b></div><span>Audio local</span></div>
+            <div className="subtitle-actions"><button className="secondary-button" onClick={() => musicInputRef.current?.click()}><Plus size={15}/> Elegir música</button>{musicFile && <button className="secondary-button" onClick={removeMusic}><Trash2 size={15}/> Quitar música</button>}</div>
+            <input ref={musicInputRef} type="file" accept="audio/*" hidden onChange={e => loadMusic(e.target.files?.[0])}/>
+            <audio ref={musicAudioRef} preload="auto" />
+            {musicFile ? <><p className="editor-hint">{musicFile.name}</p><label className="music-volume">VOLUMEN DE MÚSICA · {Math.round(musicVolume * 100)}%<input type="range" min="0" max="1" step="0.05" value={musicVolume} onChange={e => setMusicVolume(Number(e.target.value))}/></label></> : <p className="editor-hint">Añade una pista de audio del dispositivo. Se repetirá si el video dura más que la música. La mezcla depende de la compatibilidad del navegador.</p>}
           </div>
           <div className="timeline-card project-tools">
             <div className="timeline-title"><div><Layers3 size={16}/><b>Proyecto y fotogramas</b></div><span>Archivos locales</span></div>
