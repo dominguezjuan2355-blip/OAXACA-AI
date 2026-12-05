@@ -35,6 +35,7 @@ The project must remain usable without paid APIs, subscriptions, credits, or hos
 - [ ] Speech transcription and subtitle generation with an open model
 - [ ] Subtitle translation with an open model
 - [ ] Audio cleanup where hardware permits
+- [x] Add a local background audio track and mix it during WebM export (browser capture support required)
 - [ ] Image enhancement and object tools where hardware permits
 
 ## Milestone 4 — Generative media
