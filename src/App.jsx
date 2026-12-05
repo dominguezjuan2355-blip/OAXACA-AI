@@ -75,7 +75,7 @@ export default function App() {
   function loadFiles(selectedFiles) {
     const validFiles = Array.from(selectedFiles || []).filter(item => item.type.startsWith('video/'));
     if (!validFiles.length) { setMessage('Selecciona uno o más archivos de video compatibles.'); return; }
-    const added = validFiles.map(selected => ({ id: crypto.randomUUID(), file: selected, url: URL.createObjectURL(selected), duration: 0 }));
+    const added = validFiles.map(selected => ({ id: crypto.randomUUID(), file: selected, url: URL.createObjectURL(selected), duration: 0, segmentStart: 0, segmentEnd: null }));
     const nextQueue = [...clipQueueRef.current, ...added];
     clipQueueRef.current = nextQueue; setClipQueue(nextQueue);
     if (!selectedClipId) {
@@ -92,7 +92,7 @@ export default function App() {
   function selectClip(clip) {
     if (!clip || clip.id === selectedClipId) return;
     setSelectedClipId(clip.id); setFile(clip.file); setUrl(clip.url);
-    setDuration(clip.duration || 0); setStart(0); setEnd(clip.duration || 0); setCurrentTime(0);
+    setDuration(clip.duration || 0); setStart(clip.segmentStart || 0); setEnd(clip.segmentEnd ?? clip.duration ?? 0); setCurrentTime(clip.segmentStart || 0);
     setSubtitles([]); setSubtitleStart(0); setSubtitleEnd(Math.min(3, clip.duration || 3));
     setMessage(`Editando: ${clip.file.name}. Los subtítulos se gestionan por clip.`);
   }
@@ -102,6 +102,21 @@ export default function App() {
     if (target < 0 || target >= clipQueue.length) return;
     const next = [...clipQueue]; [next[index], next[target]] = [next[target], next[index]];
     updateQueue(next);
+  }
+
+  function splitCurrentClip() {
+    const clip = clipQueue.find(item => item.id === selectedClipId);
+    const cutAt = videoRef.current?.currentTime ?? currentTime;
+    if (!clip || cutAt <= start + 0.5 || cutAt >= end - 0.5) {
+      setMessage('Coloca el cursor dentro del clip, dejando al menos medio segundo a cada lado.');
+      return;
+    }
+    const first = { ...clip, id: crypto.randomUUID(), segmentStart: start, segmentEnd: cutAt };
+    const second = { ...clip, id: crypto.randomUUID(), segmentStart: cutAt, segmentEnd: end };
+    const index = clipQueue.findIndex(item => item.id === clip.id);
+    const next = [...clipQueue]; next.splice(index, 1, first, second);
+    updateQueue(next); setSelectedClipId(first.id); setStart(first.segmentStart); setEnd(first.segmentEnd);
+    setMessage('Clip dividido en dos segmentos editables. Cada segmento se puede exportar por separado.');
   }
 
   function duplicateClip(clip) {
@@ -119,7 +134,7 @@ export default function App() {
       const nextSelected = next[Math.min(clipQueue.findIndex(item => item.id === clip.id), next.length - 1)];
       if (nextSelected) {
         setSelectedClipId(nextSelected.id); setFile(nextSelected.file); setUrl(nextSelected.url);
-        setDuration(nextSelected.duration || 0); setStart(0); setEnd(nextSelected.duration || 0); setCurrentTime(0); setSubtitles([]);
+        setDuration(nextSelected.duration || 0); setStart(nextSelected.segmentStart || 0); setEnd(nextSelected.segmentEnd ?? nextSelected.duration ?? 0); setCurrentTime(nextSelected.segmentStart || 0); setSubtitles([]);
       } else {
         setSelectedClipId(null); setFile(null); setUrl(''); setDuration(0); setStart(0); setEnd(0); setSubtitles([]);
       }
@@ -137,7 +152,8 @@ export default function App() {
 
   function onMetadata() {
     const d = videoRef.current?.duration || 0;
-    setDuration(d); setEnd(d); setSubtitleEnd(Math.min(3, d));
+    const selectedClip = clipQueueRef.current.find(clip => clip.id === selectedClipId);
+    setDuration(d); setStart(selectedClip?.segmentStart || 0); setEnd(selectedClip?.segmentEnd ?? d); setSubtitleEnd(Math.min(3, d));
     updateQueue(clipQueueRef.current.map(clip => clip.id === selectedClipId ? { ...clip, duration: d } : clip));
   }
 
@@ -280,9 +296,9 @@ export default function App() {
           <div className="timeline-card clip-queue-card">
             <div className="timeline-title"><div><Layers3 size={16}/><b>Secuencia de clips</b></div><span>{clipQueue.length} clips</span></div>
             <p className="editor-hint">Importa varios videos, selecciona cuál editar y organiza el orden de tu proyecto.</p>
-            <button className="secondary-button queue-add" onClick={() => inputRef.current?.click()}><Plus size={15}/> Añadir videos</button>
+            <div className="queue-toolbar"><button className="secondary-button queue-add" onClick={() => inputRef.current?.click()}><Plus size={15}/> Añadir videos</button><button className="secondary-button queue-add" disabled={!file || end - start < 1 || currentTime <= start + .5 || currentTime >= end - .5} onClick={splitCurrentClip}><Scissors size={15}/> Dividir en el cursor</button></div>
             {clipQueue.length > 0 ? <div className="clip-queue-list">{clipQueue.map((clip,index) => <div key={clip.id} className={clip.id === selectedClipId ? 'queue-item selected' : 'queue-item'}>
-              <button className="queue-select" onClick={() => selectClip(clip)}><span className="queue-index">{index + 1}</span><span className="queue-name">{clip.file.name}</span><small>{clip.duration ? fmt(clip.duration) : 'Cargando…'}</small></button>
+              <button className="queue-select" onClick={() => selectClip(clip)}><span className="queue-index">{index + 1}</span><span className="queue-name">{clip.file.name}</span><small>{clip.segmentEnd !== null && clip.segmentEnd !== undefined ? `${fmt(clip.segmentStart || 0)}–${fmt(clip.segmentEnd)}` : clip.duration ? fmt(clip.duration) : 'Cargando…'}</small></button>
               <div className="queue-actions"><button title="Subir" disabled={index === 0} onClick={() => moveClip(index,-1)}><ChevronUp size={14}/></button><button title="Bajar" disabled={index === clipQueue.length - 1} onClick={() => moveClip(index,1)}><ChevronDown size={14}/></button><button title="Duplicar" onClick={() => duplicateClip(clip)}><Copy size={14}/></button><button title="Eliminar" onClick={() => removeClip(clip)}><Trash2 size={14}/></button></div>
             </div>)}</div> : <div className="track-empty">Aún no hay clips. Puedes agregar varios de una vez.</div>}
             <p className="queue-note">Puedes organizar y editar cada clip por separado. La exportación combinada todavía está pendiente.</p>
