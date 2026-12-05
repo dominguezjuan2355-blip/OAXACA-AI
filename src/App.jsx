@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Aperture, AudioLines, Captions, Clapperboard, Download, Film, FolderOpen, Gauge, ImagePlus, Languages, Layers3, Scissors, Sparkles, Upload, WandSparkles, X, Pause, Plus, Trash2, FileText } from 'lucide-react';
+import { Aperture, AudioLines, Captions, Clapperboard, Download, Film, FolderOpen, Gauge, ImagePlus, Languages, Layers3, Scissors, Sparkles, Upload, WandSparkles, X, Pause, Plus, Trash2, FileText, ChevronUp, ChevronDown, Copy } from 'lucide-react';
 
 const tools = [
   { id: 'cut', label: 'Cortar video', icon: Scissors, note: 'Recorta un fragmento y expórtalo como WebM.' },
@@ -39,6 +39,9 @@ function parseSrt(source) {
 export default function App() {
   const [file, setFile] = useState(null);
   const [url, setUrl] = useState('');
+  const [clipQueue, setClipQueue] = useState([]);
+  const [selectedClipId, setSelectedClipId] = useState(null);
+  const clipQueueRef = useRef([]);
   const [activeTool, setActiveTool] = useState('cut');
   const [message, setMessage] = useState('Tus archivos se procesan localmente en esta primera versión.');
   const [duration, setDuration] = useState(0);
@@ -64,32 +67,78 @@ export default function App() {
   const chunksRef = useRef([]);
 
   useEffect(() => () => {
-    if (url) URL.revokeObjectURL(url);
+    const uniqueUrls = [...new Set(clipQueueRef.current.map(clip => clip.url))];
+    uniqueUrls.forEach(itemUrl => URL.revokeObjectURL(itemUrl));
     if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
-  }, [url]);
+  }, []);
 
-  function loadFile(selected) {
-    if (!selected) return;
-    if (!selected.type.startsWith('video/')) {
-      setMessage('Selecciona un archivo de video compatible.');
-      return;
+  function loadFiles(selectedFiles) {
+    const validFiles = Array.from(selectedFiles || []).filter(item => item.type.startsWith('video/'));
+    if (!validFiles.length) { setMessage('Selecciona uno o más archivos de video compatibles.'); return; }
+    const added = validFiles.map(selected => ({ id: crypto.randomUUID(), file: selected, url: URL.createObjectURL(selected), duration: 0 }));
+    const nextQueue = [...clipQueueRef.current, ...added];
+    clipQueueRef.current = nextQueue; setClipQueue(nextQueue);
+    if (!selectedClipId) {
+      const first = added[0];
+      setSelectedClipId(first.id); setFile(first.file); setUrl(first.url);
+      setDuration(0); setStart(0); setEnd(0); setCurrentTime(0); setSubtitles([]);
     }
-    if (url) URL.revokeObjectURL(url);
-    const nextUrl = URL.createObjectURL(selected);
-    setFile(selected); setUrl(nextUrl); setDuration(0); setStart(0); setEnd(0); setCurrentTime(0);
-    setMessage('Video cargado localmente. No se ha enviado a ningún servidor.');
+    setMessage(`Se agregaron ${added.length} clip(s) a tu secuencia. Elige uno para editarlo.`);
+    if (inputRef.current) inputRef.current.value = '';
+  }
+
+  function updateQueue(nextQueue) { clipQueueRef.current = nextQueue; setClipQueue(nextQueue); }
+
+  function selectClip(clip) {
+    if (!clip || clip.id === selectedClipId) return;
+    setSelectedClipId(clip.id); setFile(clip.file); setUrl(clip.url);
+    setDuration(clip.duration || 0); setStart(0); setEnd(clip.duration || 0); setCurrentTime(0);
+    setSubtitles([]); setSubtitleStart(0); setSubtitleEnd(Math.min(3, clip.duration || 3));
+    setMessage(`Editando: ${clip.file.name}. Los subtítulos se gestionan por clip.`);
+  }
+
+  function moveClip(index, direction) {
+    const target = index + direction;
+    if (target < 0 || target >= clipQueue.length) return;
+    const next = [...clipQueue]; [next[index], next[target]] = [next[target], next[index]];
+    updateQueue(next);
+  }
+
+  function duplicateClip(clip) {
+    const copy = { ...clip, id: crypto.randomUUID() };
+    const index = clipQueue.findIndex(item => item.id === clip.id);
+    const next = [...clipQueue]; next.splice(index + 1, 0, copy); updateQueue(next);
+    setMessage('Clip duplicado en la secuencia.');
+  }
+
+  function removeClip(clip) {
+    const next = clipQueue.filter(item => item.id !== clip.id);
+    if (!next.some(item => item.url === clip.url)) URL.revokeObjectURL(clip.url);
+    updateQueue(next);
+    if (clip.id === selectedClipId) {
+      const nextSelected = next[Math.min(clipQueue.findIndex(item => item.id === clip.id), next.length - 1)];
+      if (nextSelected) {
+        setSelectedClipId(nextSelected.id); setFile(nextSelected.file); setUrl(nextSelected.url);
+        setDuration(nextSelected.duration || 0); setStart(0); setEnd(nextSelected.duration || 0); setCurrentTime(0); setSubtitles([]);
+      } else {
+        setSelectedClipId(null); setFile(null); setUrl(''); setDuration(0); setStart(0); setEnd(0); setSubtitles([]);
+      }
+    }
+    setMessage('Clip eliminado de la secuencia.');
   }
 
   function clearFile() {
-    if (url) URL.revokeObjectURL(url);
+    [...new Set(clipQueue.map(clip => clip.url))].forEach(itemUrl => URL.revokeObjectURL(itemUrl));
+    updateQueue([]); setSelectedClipId(null);
     setFile(null); setUrl(''); setDuration(0); setStart(0); setEnd(0); setSubtitles([]);
     if (inputRef.current) inputRef.current.value = '';
-    setMessage('Agrega un video para comenzar.');
+    setMessage('Secuencia vacía. Agrega uno o varios videos.');
   }
 
   function onMetadata() {
     const d = videoRef.current?.duration || 0;
     setDuration(d); setEnd(d); setSubtitleEnd(Math.min(3, d));
+    updateQueue(clipQueueRef.current.map(clip => clip.id === selectedClipId ? { ...clip, duration: d } : clip));
   }
 
   function addSubtitle() {
@@ -223,11 +272,21 @@ export default function App() {
       <header className="topbar"><div><div className="eyebrow">TU CREATIVIDAD, SIN SUSCRIPCIONES</div><h1>Estudio de video</h1></div><div className="top-actions"><span className="free-pill">100% SIN COSTO</span><button className="icon-button" title="Proyecto"><Layers3 size={18}/></button></div></header>
       <div className="workspace">
         <section className="preview-column">
-          <div className="section-heading"><div><span className="eyebrow">LIENZO</span><h2>Vista previa</h2></div>{file && <button className="text-button" onClick={clearFile}><X size={15}/> Quitar video</button>}</div>
-          <div className="preview-stage">{url ? <div className="video-wrap"><video ref={videoRef} src={url} controls playsInline className="video-preview" onLoadedMetadata={onMetadata} onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}/>{overlayText.trim() && <div className={`overlay-preview overlay-${overlayPosition}`}>{overlayText}</div>}{visibleSubtitle && <div className="subtitle-preview">{visibleSubtitle.text}</div>}</div> : <div className="empty-state"><div className="upload-icon"><Film size={30}/></div><h3>Tu próximo video empieza aquí</h3><p>Importa un video desde tu dispositivo para editarlo sin subirlo a internet.</p><button className="primary-button" onClick={() => inputRef.current?.click()}><Upload size={17}/> Importar video</button><span className="format-hint">Formatos compatibles con tu navegador</span></div>}</div>
+          <div className="section-heading"><div><span className="eyebrow">LIENZO</span><h2>Vista previa</h2></div><div className="clip-header-actions"><button className="text-button" onClick={() => inputRef.current?.click()}><Plus size={15}/> Añadir</button>{file && <button className="text-button" onClick={clearFile}><X size={15}/> Vaciar secuencia</button>}</div></div>
+          <div className="preview-stage">{url ? <div className="video-wrap"><video ref={videoRef} src={url} controls playsInline className="video-preview" onLoadedMetadata={onMetadata} onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}/>{overlayText.trim() && <div className={`overlay-preview overlay-${overlayPosition}`}>{overlayText}</div>}{visibleSubtitle && <div className="subtitle-preview">{visibleSubtitle.text}</div>}</div> : <div className="empty-state"><div className="upload-icon"><Film size={30}/></div><h3>Tu próximo video empieza aquí</h3><p>Importa un video desde tu dispositivo para editarlo sin subirlo a internet.</p><button className="primary-button" onClick={() => inputRef.current?.click()}><Upload size={17}/> Importar videos</button><span className="format-hint">Formatos compatibles con tu navegador</span></div>}</div>
           <div className="status-line"><span className="status-dot"/>{message}</div>
-          <input ref={inputRef} type="file" accept="video/*" hidden onChange={e => loadFile(e.target.files?.[0])}/>
+          <input ref={inputRef} type="file" accept="video/*" multiple hidden onChange={e => loadFiles(e.target.files)}/>
           <input ref={srtRef} type="file" accept=".srt,text/plain" hidden onChange={e => importSrt(e.target.files?.[0])}/>
+          <div className="timeline-card clip-queue-card">
+            <div className="timeline-title"><div><Layers3 size={16}/><b>Secuencia de clips</b></div><span>{clipQueue.length} clips</span></div>
+            <p className="editor-hint">Importa varios videos, selecciona cuál editar y organiza el orden de tu proyecto.</p>
+            <button className="secondary-button queue-add" onClick={() => inputRef.current?.click()}><Plus size={15}/> Añadir videos</button>
+            {clipQueue.length > 0 ? <div className="clip-queue-list">{clipQueue.map((clip,index) => <div key={clip.id} className={clip.id === selectedClipId ? 'queue-item selected' : 'queue-item'}>
+              <button className="queue-select" onClick={() => selectClip(clip)}><span className="queue-index">{index + 1}</span><span className="queue-name">{clip.file.name}</span><small>{clip.duration ? fmt(clip.duration) : 'Cargando…'}</small></button>
+              <div className="queue-actions"><button title="Subir" disabled={index === 0} onClick={() => moveClip(index,-1)}><ChevronUp size={14}/></button><button title="Bajar" disabled={index === clipQueue.length - 1} onClick={() => moveClip(index,1)}><ChevronDown size={14}/></button><button title="Duplicar" onClick={() => duplicateClip(clip)}><Copy size={14}/></button><button title="Eliminar" onClick={() => removeClip(clip)}><Trash2 size={14}/></button></div>
+            </div>)}</div> : <div className="track-empty">Aún no hay clips. Puedes agregar varios de una vez.</div>}
+            <p className="queue-note">Puedes organizar y editar cada clip por separado. La exportación combinada todavía está pendiente.</p>
+          </div>
           <div className="timeline-card">
             <div className="timeline-title"><div><Scissors size={16}/><b>Recortar video</b></div><span>{file ? fmt(duration) + ' min:seg' : 'Sin clips'}</span></div>
             {file ? <div className="trim-controls">
