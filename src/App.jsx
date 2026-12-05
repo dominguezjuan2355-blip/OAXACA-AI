@@ -50,7 +50,7 @@ export default function App() {
   const [subtitleText, setSubtitleText] = useState('');
   const [subtitleStart, setSubtitleStart] = useState(0);
   const [subtitleEnd, setSubtitleEnd] = useState(3);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);\n  const [overlayText, setOverlayText] = useState('');\n  const [overlayPosition, setOverlayPosition] = useState('top');\n  const frameRef = useRef(0);
   const inputRef = useRef(null);
   const srtRef = useRef(null);
   const videoRef = useRef(null);
@@ -141,22 +141,56 @@ export default function App() {
           video.currentTime = start;
         });
       }
-      const stream = capture.call(video);
+      const sourceStream = capture.call(video);
+      const canvas = document.createElement('canvas');
+      const sourceWidth = video.videoWidth || 1280, sourceHeight = video.videoHeight || 720;
+      const scale = Math.min(1, 1280 / sourceWidth);
+      canvas.width = Math.max(2, Math.round(sourceWidth * scale));
+      canvas.height = Math.max(2, Math.round(sourceHeight * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx || !canvas.captureStream) throw new Error('Tu navegador no permite crear el video con textos incrustados.');
+      const stream = canvas.captureStream(30);
+      sourceStream.getAudioTracks().forEach(track => stream.addTrack(track));
       const recorder = new MediaRecorder(stream, { mimeType }); recorderRef.current = recorder;
+      const drawFrame = () => {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const activeCaption = subtitles.find(item => video.currentTime >= item.start && video.currentTime <= item.end);
+        const drawLabel = (label, y, fontSize, background) => {
+          if (!label) return;
+          const maxWidth = canvas.width * .88, words = label.split(/\\s+/), lines = [];
+          let line = '';
+          ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
+          words.forEach(word => { const test = line ? line + ' ' + word : word; if (ctx.measureText(test).width > maxWidth && line) { lines.push(line); line = word; } else line = test; });
+          if (line) lines.push(line);
+          const lineHeight = fontSize * 1.3, blockHeight = lines.length * lineHeight + 22;
+          ctx.fillStyle = background; ctx.fillRect(canvas.width * .04, y - fontSize - 10, canvas.width * .92, blockHeight);
+          ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          lines.forEach((part, index) => ctx.fillText(part, canvas.width / 2, y + index * lineHeight));
+        };
+        if (overlayText.trim()) {
+          const y = overlayPosition === 'top' ? 35 + Math.max(18, canvas.width * .035) : overlayPosition === 'center' ? canvas.height / 2 : canvas.height - (activeCaption ? 100 : 45);
+          drawLabel(overlayText.trim(), y, Math.max(18, canvas.width * .035), 'rgba(10,10,16,.68)');
+        }
+        if (activeCaption) drawLabel(activeCaption.text, canvas.height - 34, Math.max(16, canvas.width * .028), 'rgba(0,0,0,.78)');
+        if (recorder.state === 'recording' && video.currentTime < end) frameRef.current = requestAnimationFrame(drawFrame);
+      };
       recorder.ondataavailable = e => { if (e.data.size) chunksRef.current.push(e.data); };
-      recorder.onerror = () => { setMessage('Ocurrió un error durante la exportación.'); setExporting(false); };
+      recorder.onerror = () => { cancelAnimationFrame(frameRef.current); setMessage('Ocurrió un error durante la exportación.'); setExporting(false); };
       recorder.onstop = () => {
+        cancelAnimationFrame(frameRef.current);
         const blob = new Blob(chunksRef.current, { type: mime });
         const downloadUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a'); a.href = downloadUrl; a.download = (file.name.replace(/\.[^.]+$/, '') || 'oaxaca-ai') + '-recorte.webm';
+        const a = document.createElement('a'); a.href = downloadUrl; a.download = (file.name.replace(/\\.[^.]+$/, '') || 'oaxaca-ai') + '-editado.webm';
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
-        stream.getTracks().forEach(track => track.stop()); setExporting(false); setPlaying(false);
-        setMessage('¡Exportación terminada! Se descargó tu recorte en formato WebM.');
+        stream.getTracks().forEach(track => track.stop()); sourceStream.getTracks().forEach(track => track.stop());
+        setExporting(false); setPlaying(false);
+        setMessage('¡Exportación terminada! El video incluye los subtítulos y el texto superpuesto.');
       };
+      recorder.start(250); frameRef.current = requestAnimationFrame(drawFrame);
       video.ontimeupdate = () => {
         if (video.currentTime >= end) { video.pause(); video.ontimeupdate = null; if (recorder.state === 'recording') recorder.stop(); }
       };
-      recorder.start(250); await video.play(); setPlaying(true);
+      await video.play(); setPlaying(true);
     } catch (error) { setExporting(false); setPlaying(false); setMessage(error?.message || 'No se pudo exportar este video.'); }
   }
 
@@ -198,7 +232,12 @@ export default function App() {
             </div>
             <div className="subtitle-actions"><button className="secondary-button" onClick={addSubtitle}><Plus size={15}/> Agregar subtítulo</button><button className="secondary-button" onClick={() => srtRef.current?.click()}><FileText size={15}/> Importar SRT</button><button className="secondary-button" disabled={!subtitles.length} onClick={downloadSrt}><Download size={15}/> Descargar SRT</button></div>
             {subtitles.length > 0 && <div className="subtitle-list">{subtitles.map((item,index) => <div className="subtitle-row" key={item.id}><span>{fmt(item.start)}–{fmt(item.end)}</span><p>{item.text}</p><button title="Eliminar subtítulo" onClick={() => setSubtitles(items => items.filter(entry => entry.id !== item.id))}><Trash2 size={15}/></button></div>)}</div>}
-            <p className="editor-hint">Nota: por ahora los subtítulos se previsualizan y se descargan como .srt separado; todavía no se incrustan dentro del video exportado.</p>
+            <div className="overlay-editor">
+              <div className="timeline-title"><div><Layers3 size={16}/><b>Texto sobre el video</b></div><span>Se incrusta al exportar</span></div>
+              <input className="overlay-input" value={overlayText} onChange={e => setOverlayText(e.target.value)} placeholder="Escribe un título o marca de agua…"/>
+              <div className="overlay-position"><label>POSICIÓN</label><select value={overlayPosition} onChange={e => setOverlayPosition(e.target.value)}><option value="top">Arriba</option><option value="center">Centro</option><option value="bottom">Abajo</option></select></div>
+              <p className="editor-hint">El texto y los subtítulos se dibujan en el archivo WebM exportado. El audio original se conserva cuando el navegador lo permite.</p>
+            </div>
           </div>
         </section>
         <aside className="tools-column">
@@ -206,7 +245,7 @@ export default function App() {
           <div className="tool-grid">{tools.map(({id,label,icon:Icon}) => <button key={id} className={activeTool===id?'tool-card active':'tool-card'} onClick={() => setActiveTool(id)}><span className="tool-icon"><Icon size={19}/></span><span>{label}</span></button>)}</div>
           <div className="tool-detail"><div className="detail-icon"><active.icon size={20}/></div><span className="eyebrow">HERRAMIENTA SELECCIONADA</span><h3>{active.label}</h3><p>{active.note}</p><button className="secondary-button" disabled>{activeTool === 'cut' ? 'Usa los controles de recorte' : activeTool === 'captions' ? 'Editor disponible abajo' : 'Próximamente'}</button></div>
           <div className="coming-card"><ImagePlus size={18}/><div><b>Generación de video</b><span>En investigación · modelos abiertos</span></div></div>
-          <div className="coming-card"><AudioLines size={18}/><div><b>Audio y subtítulos IA</b><span>Subtítulos manuales + SRT ya disponibles</span></div></div>
+          <div className="coming-card"><AudioLines size={18}/><div><b>Audio y subtítulos IA</b><span>Subtítulos + texto incrustados en exportación</span></div></div>
         </aside>
       </div>
       <footer className="footer"><span>OAXACA AI · Hecho para crear, no para cobrar.</span><span>Procesamiento local primero <i>●</i></span></footer>
