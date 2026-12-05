@@ -22,3 +22,6 @@
 
 
 .music-volume{display:flex;flex-direction:column;gap:8px;color:#c5c6d2;font-size:10px;letter-spacing:.08em}.music-volume input{width:100%;accent-color:#a88cff}.music-tools .subtitle-actions{grid-template-columns:1fr 1fr}
+
+
+.text-mask-preview{position:absolute;z-index:4;border:2px dashed rgba(255,255,255,.9);border-radius:5px;background:rgba(20,20,28,.18);pointer-events:none;display:flex;align-items:center;justify-content:center;overflow:hidden}.text-mask-preview span{font-size:10px;color:#fff;text-shadow:0 1px 4px #000;background:rgba(0,0,0,.5);padding:3px 6px;border-radius:4px}.mask-controls{display:grid;gap:12px;margin-top:10px}.mask-controls label{display:flex;flex-direction:column;gap:6px;font-size:10px;letter-spacing:.06em;color:#c5c6d2}.mask-controls input{width:100%;accent-color:#a88cff}.text-removal-tools .toggle-label{margin:8px 0}
