@@ -5,7 +5,7 @@ const tools = [
   { id: 'cut', label: 'Cortar video', icon: Scissors, note: 'Recorta un fragmento y expórtalo como WebM.' },
   { id: 'captions', label: 'Subtítulos', icon: Captions, note: 'Crea subtítulos manuales, importa SRT y expórtalos para compartir.' },
   { id: 'audio', label: 'Mejorar audio', icon: AudioLines, note: 'Procesamiento de audio: próximamente.' },
-  { id: 'remove', label: 'Quitar objetos', icon: WandSparkles, note: 'Requiere modelos compatibles y hardware suficiente.' },
+  { id: 'remove', label: 'Quitar letras', icon: WandSparkles, note: 'Usa el control Quitar letras del video para cubrir con desenfoque una zona del fotograma.' },
   { id: 'translate', label: 'Traducir', icon: Languages, note: 'Traducción local: próximamente.' },
   { id: 'enhance', label: 'Mejorar calidad', icon: Gauge, note: 'Mejora de video: próximamente.' }
 ];
@@ -70,6 +70,12 @@ export default function App() {
   const [musicFile, setMusicFile] = useState(null);
   const [musicUrl, setMusicUrl] = useState('');
   const [musicVolume, setMusicVolume] = useState(0.35);
+  const [textMaskEnabled, setTextMaskEnabled] = useState(false);
+  const [maskX, setMaskX] = useState(5);
+  const [maskY, setMaskY] = useState(78);
+  const [maskWidth, setMaskWidth] = useState(90);
+  const [maskHeight, setMaskHeight] = useState(16);
+  const [maskBlur, setMaskBlur] = useState(14);
   const musicInputRef = useRef(null);
   const musicAudioRef = useRef(null);
   const projectRef = useRef(null);
@@ -283,6 +289,14 @@ export default function App() {
         const rotatedHeight = rotation % 180 ? drawWidth : drawHeight;
         ctx.drawImage(video, -rotatedWidth / 2, -rotatedHeight / 2, rotatedWidth, rotatedHeight);
         ctx.restore();
+        if (textMaskEnabled) {
+          const mx = Math.round(canvas.width * maskX / 100), my = Math.round(canvas.height * maskY / 100);
+          const mw = Math.max(1, Math.min(canvas.width - mx, Math.round(canvas.width * maskWidth / 100)));
+          const mh = Math.max(1, Math.min(canvas.height - my, Math.round(canvas.height * maskHeight / 100)));
+          const patch = document.createElement('canvas'); patch.width = mw; patch.height = mh;
+          const patchCtx = patch.getContext('2d');
+          if (patchCtx) { patchCtx.filter = `blur(${maskBlur}px)`; patchCtx.drawImage(canvas, mx, my, mw, mh, -maskBlur, -maskBlur, mw + maskBlur * 2, mh + maskBlur * 2); ctx.save(); ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip(); ctx.drawImage(patch, mx, my, mw, mh); ctx.restore(); }
+        }
         const elapsed = video.currentTime - start;
         const remaining = end - video.currentTime;
         const fadeAlpha = Math.min(fadeIn > 0 ? Math.max(0, elapsed / fadeIn) : 1, fadeOut > 0 ? Math.max(0, remaining / fadeOut) : 1);
@@ -474,7 +488,7 @@ export default function App() {
       <div className="workspace">
         <section className="preview-column">
           <div className="section-heading"><div><span className="eyebrow">LIENZO</span><h2>Vista previa</h2></div><div className="clip-header-actions"><button className="text-button" onClick={() => inputRef.current?.click()}><Plus size={15}/> Añadir</button>{file && <button className="text-button" onClick={clearFile}><X size={15}/> Vaciar secuencia</button>}</div></div>
-          <div className="preview-stage">{url ? <div className="video-wrap"><video ref={videoRef} src={url} controls playsInline className="video-preview" onLoadedMetadata={onMetadata} onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}/>{overlayText.trim() && <div className={`overlay-preview overlay-${overlayPosition}`}>{overlayText}</div>}{visibleSubtitle && <div className="subtitle-preview">{visibleSubtitle.text}</div>}</div> : <div className="empty-state"><div className="upload-icon"><Film size={30}/></div><h3>Tu próximo video empieza aquí</h3><p>Importa un video desde tu dispositivo para editarlo sin subirlo a internet.</p><button className="primary-button" onClick={() => inputRef.current?.click()}><Upload size={17}/> Importar videos</button><span className="format-hint">Formatos compatibles con tu navegador</span></div>}</div>
+          <div className="preview-stage">{url ? <div className="video-wrap"><video ref={videoRef} src={url} controls playsInline className="video-preview" onLoadedMetadata={onMetadata} onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}/>{textMaskEnabled && <div className="text-mask-preview" style={{left:`${maskX}%`,top:`${maskY}%`,width:`${maskWidth}%`,height:`${maskHeight}%`,backdropFilter:`blur(${Math.max(2,maskBlur/2)}px)`,WebkitBackdropFilter:`blur(${Math.max(2,maskBlur/2)}px)`}}><span>Zona cubierta</span></div>}{overlayText.trim() && <div className={`overlay-preview overlay-${overlayPosition}`}>{overlayText}</div>}{visibleSubtitle && <div className="subtitle-preview">{visibleSubtitle.text}</div>}</div> : <div className="empty-state"><div className="upload-icon"><Film size={30}/></div><h3>Tu próximo video empieza aquí</h3><p>Importa un video desde tu dispositivo para editarlo sin subirlo a internet.</p><button className="primary-button" onClick={() => inputRef.current?.click()}><Upload size={17}/> Importar videos</button><span className="format-hint">Formatos compatibles con tu navegador</span></div>}</div>
           <div className="status-line"><span className="status-dot"/>{message}</div>
           <input ref={inputRef} type="file" accept="video/*" multiple hidden onChange={e => loadFiles(e.target.files)}/>
           <input ref={srtRef} type="file" accept=".srt,text/plain" hidden onChange={e => importSrt(e.target.files?.[0])}/>
@@ -514,6 +528,18 @@ export default function App() {
             </div>
             <p className="editor-hint">El volumen y la velocidad también se aplican al exportar. Los formatos distintos al original agregan bandas negras sin cortar el contenido.</p>
           </div>
+          <div className="timeline-card text-removal-tools">
+            <div className="timeline-title"><div><WandSparkles size={16}/><b>Quitar letras del video</b></div><span>Herramienta principal</span></div>
+            <p className="editor-hint">Activa la zona y colócala encima de las letras o marca de agua. Se aplica al exportar el clip. Es desenfoque localizado, no reconstrucción IA del fondo.</p>
+            <label className="toggle-label"><input type="checkbox" checked={textMaskEnabled} onChange={e => setTextMaskEnabled(e.target.checked)}/> Activar borrado visual de letras</label>
+            {textMaskEnabled && <div className="mask-controls">
+              <label>POSICIÓN HORIZONTAL · {maskX}%<input type="range" min="0" max="95" value={maskX} onChange={e=>setMaskX(Number(e.target.value))}/></label>
+              <label>POSICIÓN VERTICAL · {maskY}%<input type="range" min="0" max="95" value={maskY} onChange={e=>setMaskY(Number(e.target.value))}/></label>
+              <label>ANCHO DE ZONA · {maskWidth}%<input type="range" min="5" max="100" value={maskWidth} onChange={e=>setMaskWidth(Number(e.target.value))}/></label>
+              <label>ALTO DE ZONA · {maskHeight}%<input type="range" min="3" max="60" value={maskHeight} onChange={e=>setMaskHeight(Number(e.target.value))}/></label>
+              <label>INTENSIDAD · {maskBlur}px<input type="range" min="2" max="30" value={maskBlur} onChange={e=>setMaskBlur(Number(e.target.value))}/></label>
+            </div>}
+          </div>
           <div className="timeline-card music-tools">
             <div className="timeline-title"><div><AudioLines size={16}/><b>Música de fondo</b></div><span>Audio local</span></div>
             <div className="subtitle-actions"><button className="secondary-button" onClick={() => musicInputRef.current?.click()}><Plus size={15}/> Elegir música</button>{musicFile && <button className="secondary-button" onClick={removeMusic}><Trash2 size={15}/> Quitar música</button>}</div>
@@ -548,7 +574,7 @@ export default function App() {
         <aside className="tools-column">
           <div className="section-heading"><div><span className="eyebrow">CAJA DE HERRAMIENTAS</span><h2>Herramientas IA</h2></div><Sparkles size={19} className="sparkle"/></div>
           <div className="tool-grid">{tools.map(({id,label,icon:Icon}) => <button key={id} className={activeTool===id?'tool-card active':'tool-card'} onClick={() => setActiveTool(id)}><span className="tool-icon"><Icon size={19}/></span><span>{label}</span></button>)}</div>
-          <div className="tool-detail"><div className="detail-icon"><active.icon size={20}/></div><span className="eyebrow">HERRAMIENTA SELECCIONADA</span><h3>{active.label}</h3><p>{active.note}</p><button className="secondary-button" disabled>{activeTool === 'cut' ? 'Usa los controles de recorte' : activeTool === 'captions' ? 'Editor disponible abajo' : 'Próximamente'}</button></div>
+          <div className="tool-detail"><div className="detail-icon"><active.icon size={20}/></div><span className="eyebrow">HERRAMIENTA SELECCIONADA</span><h3>{active.label}</h3><p>{active.note}</p><button className="secondary-button" disabled>{activeTool === 'cut' ? 'Usa los controles de recorte' : activeTool === 'captions' ? 'Editor disponible abajo' : activeTool === 'remove' ? 'Configura la zona abajo' : 'Próximamente'}</button></div>
           <div className="coming-card"><ImagePlus size={18}/><div><b>Generación de video</b><span>En investigación · modelos abiertos</span></div></div>
           <div className="coming-card"><AudioLines size={18}/><div><b>Audio y subtítulos IA</b><span>Subtítulos + texto incrustados en exportación</span></div></div>
         </aside>
