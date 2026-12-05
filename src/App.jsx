@@ -48,6 +48,8 @@ export default function App() {
   const [start, setStart] = useState(0);
   const [end, setEnd] = useState(0);
   const [exporting, setExporting] = useState(false);
+  const [downloadReadyUrl, setDownloadReadyUrl] = useState('');
+  const [downloadReadyName, setDownloadReadyName] = useState('oaxaca-ai-editado.webm');
   const [playing, setPlaying] = useState(false);
   const [subtitles, setSubtitles] = useState([]);
   const [subtitleText, setSubtitleText] = useState('');
@@ -326,9 +328,11 @@ export default function App() {
       recorder.onstop = () => {
         cancelAnimationFrame(frameRef.current);
         const blob = new Blob(chunksRef.current, { type: mime });
+        if (!blob.size) { setMessage('La exportación quedó vacía. Inténtalo otra vez.'); setExporting(false); return; }
+        if (downloadReadyUrl) URL.revokeObjectURL(downloadReadyUrl);
         const downloadUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a'); a.href = downloadUrl; a.download = (file.name.replace(/\\.[^.]+$/, '') || 'oaxaca-ai') + '-editado.webm';
-        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
+        const downloadName = (file.name.replace(/\\.[^.]+$/, '') || 'oaxaca-ai') + '-editado.webm';
+        setDownloadReadyUrl(downloadUrl); setDownloadReadyName(downloadName);
         stream.getTracks().forEach(track => track.stop()); sourceStream.getTracks().forEach(track => track.stop());
         if (musicAudioRef.current) musicAudioRef.current.pause();
         setExporting(false); setPlaying(false); video.playbackRate = playbackSpeed;
@@ -498,6 +502,7 @@ export default function App() {
           <div className="section-heading"><div><span className="eyebrow">LIENZO</span><h2>Vista previa</h2></div><div className="clip-header-actions"><button className="text-button" onClick={() => inputRef.current?.click()}><Plus size={15}/> Añadir</button>{file && <button className="text-button" onClick={clearFile}><X size={15}/> Vaciar secuencia</button>}</div></div>
           <div className="preview-stage">{url ? <div className="video-wrap"><video ref={videoRef} src={url} controls playsInline className="video-preview" onLoadedMetadata={onMetadata} onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}/>{textMaskEnabled && <div className="text-mask-preview" style={{left:`${maskX}%`,top:`${maskY}%`,width:`${maskWidth}%`,height:`${maskHeight}%`,backdropFilter:`blur(${Math.max(2,maskBlur/2)}px)`,WebkitBackdropFilter:`blur(${Math.max(2,maskBlur/2)}px)`}}><span>Zona cubierta</span></div>}{overlayText.trim() && <div className={`overlay-preview overlay-${overlayPosition}`}>{overlayText}</div>}{visibleSubtitle && <div className="subtitle-preview">{visibleSubtitle.text}</div>}</div> : <div className="empty-state"><div className="upload-icon"><Film size={30}/></div><h3>Tu próximo video empieza aquí</h3><p>Importa un video desde tu dispositivo para editarlo sin subirlo a internet.</p><button className="primary-button" onClick={() => inputRef.current?.click()}><Upload size={17}/> Importar videos</button><span className="format-hint">Formatos compatibles con tu navegador</span></div>}</div>
           <div className="status-line"><span className="status-dot"/>{message}</div>
+          {downloadReadyUrl && <div className="download-ready"><a className="primary-button export-button" href={downloadReadyUrl} download={downloadReadyName}><Download size={17}/> Descargar video editado</a><p>Si no comienza, mantén pulsado el enlace y elige «Descargar enlace».</p></div>}
           <input ref={inputRef} type="file" accept="video/*" multiple hidden onChange={e => loadFiles(e.target.files)}/>
           <input ref={srtRef} type="file" accept=".srt,text/plain" hidden onChange={e => importSrt(e.target.files?.[0])}/>
           <div className="timeline-card clip-queue-card">
