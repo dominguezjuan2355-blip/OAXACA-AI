@@ -306,7 +306,7 @@ export default function App() {
         const activeCaption = subtitles.find(item => video.currentTime >= item.start && video.currentTime <= item.end);
         const drawLabel = (label, y, fontSize, background) => {
           if (!label) return;
-          const maxWidth = canvas.width * .88, words = label.split(/\\s+/), lines = [];
+          const maxWidth = canvas.width * .88, words = label.split(/\s+/), lines = [];
           let line = '';
           ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
           words.forEach(word => { const test = line ? line + ' ' + word : word; if (ctx.measureText(test).width > maxWidth && line) { lines.push(line); line = word; } else line = test; });
@@ -331,7 +331,7 @@ export default function App() {
         if (!blob.size) { setMessage('La exportación quedó vacía. Inténtalo otra vez.'); setExporting(false); return; }
         if (downloadReadyUrl) URL.revokeObjectURL(downloadReadyUrl);
         const downloadUrl = URL.createObjectURL(blob);
-        const downloadName = (file.name.replace(/\\.[^.]+$/, '') || 'oaxaca-ai') + '-editado.webm';
+        const downloadName = (file.name.replace(/\.[^.]+$/, '') || 'oaxaca-ai') + '-editado.webm';
         setDownloadReadyUrl(downloadUrl); setDownloadReadyName(downloadName);
         stream.getTracks().forEach(track => track.stop()); sourceStream.getTracks().forEach(track => track.stop());
         if (musicAudioRef.current) musicAudioRef.current.pause();
@@ -433,10 +433,11 @@ export default function App() {
       if (recorder.state === 'recording') recorder.stop();
       await finished;
       const blob = new Blob(chunks, { type: mime });
+      if (!blob.size) throw new Error('La secuencia quedó vacía. Inténtalo otra vez.');
+      if (downloadReadyUrl) URL.revokeObjectURL(downloadReadyUrl);
       const downloadUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a'); link.href = downloadUrl; link.download = 'oaxaca-ai-secuencia.webm';
-      document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
-      setMessage('Secuencia combinada exportada como WebM. Se unieron los clips en el orden de la lista.');
+      setDownloadReadyUrl(downloadUrl); setDownloadReadyName('oaxaca-ai-secuencia.webm');
+      setMessage('¡Secuencia lista! Pulsa «Descargar video editado» debajo de la vista previa.');
     } catch (error) {
       if (recorder?.state === 'recording') recorder.stop();
       setMessage(error?.message || 'No se pudo unir la secuencia.');
@@ -492,11 +493,11 @@ export default function App() {
       <a className="brand" href="#"><span className="brand-mark"><Aperture size={22}/></span><span>OAXACA <b>AI</b><small>VIDEO STUDIO</small></span></a>
       <div className="side-label">ESPACIO DE TRABAJO</div>
       <button className="side-link selected"><Clapperboard size={18}/> Editor</button>
-      <button className="side-link" onClick={() => setMessage('La biblioteca estará disponible en una siguiente versión.')}><FolderOpen size={18}/> Biblioteca</button>
+      <button className="side-link" disabled title="Biblioteca: próximamente"><FolderOpen size={18}/> Biblioteca · próximamente</button>
       <div className="side-bottom"><div className="privacy-card"><span className="privacy-dot"/> MODO LOCAL<small>Sin subir tus videos</small></div><div className="version">OAXACA AI · v0.8.1</div></div>
     </aside>
     <section className="main-area">
-      <header className="topbar"><div><div className="eyebrow">TU CREATIVIDAD, SIN SUSCRIPCIONES</div><h1>Estudio de video</h1></div><div className="top-actions"><span className="free-pill">100% SIN COSTO</span><button className="icon-button" title="Proyecto"><Layers3 size={18}/></button></div></header>
+      <header className="topbar"><div><div className="eyebrow">TU CREATIVIDAD, SIN SUSCRIPCIONES</div><h1>Estudio de video</h1></div><div className="top-actions"><span className="free-pill">100% SIN COSTO</span><button className="icon-button" title="Ir a proyecto y guardar ajustes" onClick={() => document.querySelector('.project-tools')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}><Layers3 size={18}/></button></div></header>
       <div className="workspace">
         <section className="preview-column">
           <div className="section-heading"><div><span className="eyebrow">LIENZO</span><h2>Vista previa</h2></div><div className="clip-header-actions"><button className="text-button" onClick={() => inputRef.current?.click()}><Plus size={15}/> Añadir</button>{file && <button className="text-button" onClick={clearFile}><X size={15}/> Vaciar secuencia</button>}</div></div>
@@ -586,8 +587,8 @@ export default function App() {
         </section>
         <aside className="tools-column">
           <div className="section-heading"><div><span className="eyebrow">CAJA DE HERRAMIENTAS</span><h2>Herramientas IA</h2></div><Sparkles size={19} className="sparkle"/></div>
-          <div className="tool-grid">{tools.map(({id,label,icon:Icon}) => <button key={id} className={activeTool===id?'tool-card active':'tool-card'} onClick={() => setActiveTool(id)}><span className="tool-icon"><Icon size={19}/></span><span>{label}</span></button>)}</div>
-          <div className="tool-detail"><div className="detail-icon"><active.icon size={20}/></div><span className="eyebrow">HERRAMIENTA SELECCIONADA</span><h3>{active.label}</h3><p>{active.note}</p><button className="secondary-button" disabled>{activeTool === 'cut' ? 'Usa los controles de recorte' : activeTool === 'captions' ? 'Editor disponible abajo' : activeTool === 'remove' ? 'Configura la zona abajo' : 'Próximamente'}</button></div>
+          <div className="tool-grid">{tools.map(({id,label,icon:Icon}) => <button key={id} className={activeTool===id?'tool-card active':'tool-card'} disabled={['audio','translate','enhance'].includes(id)} onClick={() => setActiveTool(id)} title={['audio','translate','enhance'].includes(id) ? 'Esta función todavía no está disponible' : label}><span className="tool-icon"><Icon size={19}/></span><span>{label}{['audio','translate','enhance'].includes(id) ? ' · Próximamente' : ''}</span></button>)}</div>
+          <div className="tool-detail"><div className="detail-icon"><active.icon size={20}/></div><span className="eyebrow">HERRAMIENTA SELECCIONADA</span><h3>{active.label}</h3><p>{active.note}</p>{activeTool === 'cut' ? <button className="secondary-button" onClick={() => document.querySelector('.trim-controls')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Ir a controles de recorte</button> : activeTool === 'captions' ? <button className="secondary-button" onClick={() => document.querySelector('.subtitle-editor')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Abrir editor de subtítulos</button> : activeTool === 'remove' ? <button className="secondary-button" onClick={() => document.querySelector('.text-removal-tools')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Abrir quitar letras</button> : <p className="editor-hint">Esta herramienta todavía no está implementada.</p>}</div>
           <div className="coming-card"><ImagePlus size={18}/><div><b>Generación de video</b><span>En investigación · modelos abiertos</span></div></div>
           <div className="coming-card"><AudioLines size={18}/><div><b>Audio y subtítulos IA</b><span>Subtítulos + texto incrustados en exportación</span></div></div>
         </aside>
