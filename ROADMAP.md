@@ -12,7 +12,7 @@ The project must remain usable without paid APIs, subscriptions, credits, or hos
 ## Milestone 2 — Editing
 - [ ] Timeline with clip boundaries
 - [ ] Trim, split, reorder, and join clips
-- [ ] Add text and subtitles
+- [x] Manual subtitle editor with synchronized preview\n- [x] Import and export SubRip (.srt) subtitle files\n- [ ] Burn subtitles into exported video\n- [ ] Add editable text overlays
 - [ ] Basic audio controls
 - [ ] Export with selectable resolution and format
 
