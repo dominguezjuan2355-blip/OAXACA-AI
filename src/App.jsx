@@ -351,8 +351,11 @@ export default function App() {
         const clipStart = Math.max(0, Number(clip.segmentStart) || 0);
         const clipEnd = Math.min(video.duration, Number(clip.segmentEnd ?? clip.duration ?? video.duration));
         if (!(clipEnd > clipStart)) continue;
-        video.currentTime = clipStart;
-        if (video.currentTime !== clipStart) await waitEvent(video, 'seeked');
+        if (Math.abs(video.currentTime - clipStart) > 0.05) {
+          const seeking = waitEvent(video, 'seeked');
+          video.currentTime = clipStart;
+          await seeking;
+        }
         await video.play();
         await new Promise((resolve, reject) => {
           const onTime = () => {
