@@ -282,7 +282,7 @@ export default function App() {
       <div className="side-label">ESPACIO DE TRABAJO</div>
       <button className="side-link selected"><Clapperboard size={18}/> Editor</button>
       <button className="side-link" onClick={() => setMessage('La biblioteca estará disponible en una siguiente versión.')}><FolderOpen size={18}/> Biblioteca</button>
-      <div className="side-bottom"><div className="privacy-card"><span className="privacy-dot"/> MODO LOCAL<small>Sin subir tus videos</small></div><div className="version">OAXACA AI · v0.4.0</div></div>
+      <div className="side-bottom"><div className="privacy-card"><span className="privacy-dot"/> MODO LOCAL<small>Sin subir tus videos</small></div><div className="version">OAXACA AI · v0.5.0</div></div>
     </aside>
     <section className="main-area">
       <header className="topbar"><div><div className="eyebrow">TU CREATIVIDAD, SIN SUSCRIPCIONES</div><h1>Estudio de video</h1></div><div className="top-actions"><span className="free-pill">100% SIN COSTO</span><button className="icon-button" title="Proyecto"><Layers3 size={18}/></button></div></header>
