@@ -6,7 +6,7 @@ OAXACA AI is a personal workspace for creating and editing videos without paid A
 
 ## Current status
 
-This is the initial project foundation. Features listed in the roadmap are planned unless explicitly marked implemented.
+The starter studio now imports local videos, previews them, lets you choose start/end points, and exports the selected section as WebM using browser MediaRecorder (where supported). AI features remain planned until implemented and tested.
 
 ## Run locally
 
