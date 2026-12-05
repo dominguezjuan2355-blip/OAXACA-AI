@@ -50,7 +50,13 @@ export default function App() {
   const [subtitleText, setSubtitleText] = useState('');
   const [subtitleStart, setSubtitleStart] = useState(0);
   const [subtitleEnd, setSubtitleEnd] = useState(3);
-  const [currentTime, setCurrentTime] = useState(0);\n  const [overlayText, setOverlayText] = useState('');\n  const [overlayPosition, setOverlayPosition] = useState('top');\n  const frameRef = useRef(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [overlayText, setOverlayText] = useState('');
+  const [overlayPosition, setOverlayPosition] = useState('top');
+  const [volume, setVolume] = useState(1);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [aspectRatio, setAspectRatio] = useState('original');
+  const frameRef = useRef(0);
   const inputRef = useRef(null);
   const srtRef = useRef(null);
   const videoRef = useRef(null);
