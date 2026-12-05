@@ -12,9 +12,15 @@ The project must remain usable without paid APIs, subscriptions, credits, or hos
 ## Milestone 2 — Editing
 - [ ] Timeline with clip boundaries
 - [ ] Trim, split, reorder, and join clips
-- [x] Manual subtitle editor with synchronized preview\n- [x] Import and export SubRip (.srt) subtitle files\n- [x] Burn subtitles into exported WebM using canvas capture (browser support required)\n- [x] Add editable text overlays with top/center/bottom placement
-- [ ] Basic audio controls
-- [ ] Export with selectable resolution and format
+- [x] Manual subtitle editor with synchronized preview
+- [x] Import and export SubRip (.srt) subtitle files
+- [x] Burn subtitles into exported WebM using canvas capture (browser support required)
+- [x] Add editable text overlays with top/center/bottom placement
+- [x] Adjust source audio volume
+- [x] Preview and export at selected playback speed
+- [x] Export in original, 16:9, 9:16, or 1:1 canvas (letterboxed, no crop)
+- [x] Basic audio controls
+- [ ] Export with selectable resolution and codec
 
 ## Milestone 3 — AI assistance
 - [ ] Speech transcription and subtitle generation with an open model
