@@ -7,7 +7,7 @@ The project must remain usable without paid APIs, subscriptions, credits, or hos
 - [x] Responsive dark editor interface
 - [x] Import and preview a local video
 - [x] No upload endpoint in the starter app
-- [ ] Basic trim and export with an open-source browser media engine
+- [x] Basic trim and WebM export with browser MediaRecorder (requires browser support)
 
 ## Milestone 2 — Editing
 - [ ] Timeline with clip boundaries
