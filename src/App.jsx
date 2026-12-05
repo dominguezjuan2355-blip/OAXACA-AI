@@ -59,6 +59,15 @@ export default function App() {
   const [volume, setVolume] = useState(1);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [aspectRatio, setAspectRatio] = useState('original');
+  const [muted, setMuted] = useState(false);
+  const [mirror, setMirror] = useState(false);
+  const [rotation, setRotation] = useState(0);
+  const [brightness, setBrightness] = useState(100);
+  const [contrast, setContrast] = useState(100);
+  const [saturation, setSaturation] = useState(100);
+  const [fadeIn, setFadeIn] = useState(0);
+  const [fadeOut, setFadeOut] = useState(0);
+  const projectRef = useRef(null);
   const frameRef = useRef(0);
   const inputRef = useRef(null);
   const srtRef = useRef(null);
@@ -227,13 +236,26 @@ export default function App() {
       const ctx = canvas.getContext('2d');
       if (!ctx || !canvas.captureStream) throw new Error('Tu navegador no permite crear el video con textos incrustados.');
       const stream = canvas.captureStream(30);
-      sourceStream.getAudioTracks().forEach(track => stream.addTrack(track));
+      if (!muted) sourceStream.getAudioTracks().forEach(track => stream.addTrack(track));
       const recorder = new MediaRecorder(stream, { mimeType }); recorderRef.current = recorder;
       const drawFrame = () => {
         ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
         const fit = Math.min(canvas.width / sourceWidth, canvas.height / sourceHeight);
         const drawWidth = sourceWidth * fit, drawHeight = sourceHeight * fit;
-        ctx.drawImage(video, (canvas.width - drawWidth) / 2, (canvas.height - drawHeight) / 2, drawWidth, drawHeight);
+        ctx.save();
+        ctx.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        const angle = rotation * Math.PI / 180;
+        ctx.rotate(angle);
+        ctx.scale(mirror ? -1 : 1, 1);
+        const rotatedWidth = rotation % 180 ? drawHeight : drawWidth;
+        const rotatedHeight = rotation % 180 ? drawWidth : drawHeight;
+        ctx.drawImage(video, -rotatedWidth / 2, -rotatedHeight / 2, rotatedWidth, rotatedHeight);
+        ctx.restore();
+        const elapsed = video.currentTime - start;
+        const remaining = end - video.currentTime;
+        const fadeAlpha = Math.min(fadeIn > 0 ? Math.max(0, elapsed / fadeIn) : 1, fadeOut > 0 ? Math.max(0, remaining / fadeOut) : 1);
+        if (fadeAlpha < 1) { ctx.fillStyle = `rgba(0,0,0,${1 - fadeAlpha})`; ctx.fillRect(0,0,canvas.width,canvas.height); }
         const activeCaption = subtitles.find(item => video.currentTime >= item.start && video.currentTime <= item.end);
         const drawLabel = (label, y, fontSize, background) => {
           if (!label) return;
@@ -274,6 +296,41 @@ export default function App() {
     } catch (error) { setExporting(false); setPlaying(false); setMessage(error?.message || 'No se pudo exportar este video.'); }
   }
 
+  function saveProjectSettings() {
+    const data = { app: 'OAXACA AI', version: '0.6.0', settings: { start, end, volume, playbackSpeed, aspectRatio, muted, mirror, rotation, brightness, contrast, saturation, fadeIn, fadeOut, overlayText, overlayPosition }, subtitles };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const link = document.createElement('a'); const objectUrl = URL.createObjectURL(blob); link.href = objectUrl; link.download = 'oaxaca-ai-proyecto.json'; link.click(); URL.revokeObjectURL(objectUrl);
+    setMessage('Configuración del proyecto guardada en JSON. Los videos originales permanecen en tu dispositivo.');
+  }
+
+  async function loadProjectSettings(selected) {
+    if (!selected) return;
+    try {
+      const data = JSON.parse(await selected.text());
+      if (data.app !== 'OAXACA AI' || !data.settings) throw new Error('Este archivo no es un proyecto válido de OAXACA AI.');
+      const v = data.settings;
+      setStart(Number(v.start) || 0); setEnd(Number(v.end) || duration);
+      setVolume(Number(v.volume ?? 1)); setPlaybackSpeed(Number(v.playbackSpeed ?? 1)); setAspectRatio(v.aspectRatio || 'original');
+      setMuted(Boolean(v.muted)); setMirror(Boolean(v.mirror)); setRotation(Number(v.rotation) || 0);
+      setBrightness(Number(v.brightness ?? 100)); setContrast(Number(v.contrast ?? 100)); setSaturation(Number(v.saturation ?? 100));
+      setFadeIn(Number(v.fadeIn) || 0); setFadeOut(Number(v.fadeOut) || 0); setOverlayText(v.overlayText || ''); setOverlayPosition(v.overlayPosition || 'top');
+      setSubtitles(Array.isArray(data.subtitles) ? data.subtitles : []);
+      setMessage('Configuración cargada. Vuelve a importar los videos originales para continuar.');
+    } catch (error) { setMessage(error.message || 'No se pudo cargar el proyecto.'); }
+    if (projectRef.current) projectRef.current.value = '';
+  }
+
+  function saveSnapshot() {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) { setMessage('Primero carga un video y espera a que aparezca la vista previa.'); return; }
+    const canvas = document.createElement('canvas'); canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d'); if (!ctx) return;
+    ctx.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+    if (mirror) { ctx.translate(canvas.width, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(blob => { if (!blob) return; const link = document.createElement('a'); const objectUrl = URL.createObjectURL(blob); link.href = objectUrl; link.download = 'oaxaca-ai-fotograma.png'; link.click(); URL.revokeObjectURL(objectUrl); setMessage('Fotograma PNG guardado.'); }, 'image/png');
+  }
+
   const active = tools.find(tool => tool.id === activeTool);
   const visibleSubtitle = subtitles.find(item => currentTime >= item.start && currentTime <= item.end);
   return <main className="app-shell">
@@ -282,7 +339,7 @@ export default function App() {
       <div className="side-label">ESPACIO DE TRABAJO</div>
       <button className="side-link selected"><Clapperboard size={18}/> Editor</button>
       <button className="side-link" onClick={() => setMessage('La biblioteca estará disponible en una siguiente versión.')}><FolderOpen size={18}/> Biblioteca</button>
-      <div className="side-bottom"><div className="privacy-card"><span className="privacy-dot"/> MODO LOCAL<small>Sin subir tus videos</small></div><div className="version">OAXACA AI · v0.5.0</div></div>
+      <div className="side-bottom"><div className="privacy-card"><span className="privacy-dot"/> MODO LOCAL<small>Sin subir tus videos</small></div><div className="version">OAXACA AI · v0.6.0</div></div>
     </aside>
     <section className="main-area">
       <header className="topbar"><div><div className="eyebrow">TU CREATIVIDAD, SIN SUSCRIPCIONES</div><h1>Estudio de video</h1></div><div className="top-actions"><span className="free-pill">100% SIN COSTO</span><button className="icon-button" title="Proyecto"><Layers3 size={18}/></button></div></header>
@@ -318,8 +375,22 @@ export default function App() {
               <label>VOLUMEN · {Math.round(volume * 100)}%<input type="range" min="0" max="1" step="0.05" value={volume} onChange={e => { const value = Number(e.target.value); setVolume(value); if (videoRef.current) videoRef.current.volume = value; }}/></label>
               <label>VELOCIDAD<select value={playbackSpeed} onChange={e => { const value = Number(e.target.value); setPlaybackSpeed(value); if (videoRef.current) videoRef.current.playbackRate = value; }}><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1× normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
               <label>FORMATO DEL LIENZO<select value={aspectRatio} onChange={e => setAspectRatio(e.target.value)}><option value="original">Original</option><option value="16:9">Horizontal 16:9</option><option value="9:16">Vertical 9:16</option><option value="1:1">Cuadrado 1:1</option></select></label>
+              <label><span>BRILLO · {brightness}%</span><input type="range" min="50" max="150" value={brightness} onChange={e => setBrightness(Number(e.target.value))}/></label>
+              <label><span>CONTRASTE · {contrast}%</span><input type="range" min="50" max="150" value={contrast} onChange={e => setContrast(Number(e.target.value))}/></label>
+              <label><span>SATURACIÓN · {saturation}%</span><input type="range" min="0" max="200" value={saturation} onChange={e => setSaturation(Number(e.target.value))}/></label>
+              <label>ROTACIÓN<select value={rotation} onChange={e => setRotation(Number(e.target.value))}><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+              <label>FUNDIDO DE ENTRADA<select value={fadeIn} onChange={e => setFadeIn(Number(e.target.value))}><option value="0">Desactivado</option><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="3">3 s</option></select></label>
+              <label>FUNDIDO DE SALIDA<select value={fadeOut} onChange={e => setFadeOut(Number(e.target.value))}><option value="0">Desactivado</option><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="3">3 s</option></select></label>
+              <label className="toggle-label"><input type="checkbox" checked={muted} onChange={e => setMuted(e.target.checked)}/> Silenciar audio original</label>
+              <label className="toggle-label"><input type="checkbox" checked={mirror} onChange={e => setMirror(e.target.checked)}/> Voltear horizontalmente</label>
             </div>
             <p className="editor-hint">El volumen y la velocidad también se aplican al exportar. Los formatos distintos al original agregan bandas negras sin cortar el contenido.</p>
+          </div>
+          <div className="timeline-card project-tools">
+            <div className="timeline-title"><div><Layers3 size={16}/><b>Proyecto y fotogramas</b></div><span>Archivos locales</span></div>
+            <div className="subtitle-actions"><button className="secondary-button" onClick={saveProjectSettings}><Download size={15}/> Guardar ajustes</button><button className="secondary-button" onClick={() => projectRef.current?.click()}><FolderOpen size={15}/> Cargar ajustes</button><button className="secondary-button" onClick={saveSnapshot}><ImagePlus size={15}/> Guardar fotograma PNG</button></div>
+            <input ref={projectRef} type="file" accept="application/json,.json" hidden onChange={e => loadProjectSettings(e.target.files?.[0])}/>
+            <p className="editor-hint">El archivo JSON guarda ajustes y subtítulos, no contiene los videos. Para reabrir el proyecto, conserva e importa tus videos originales.</p>
           </div>
           <div className="timeline-card subtitle-editor">
             <div className="timeline-title"><div><Captions size={16}/><b>Editor de subtítulos</b></div><span>{subtitles.length} pistas</span></div>
