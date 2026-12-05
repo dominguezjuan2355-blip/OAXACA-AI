@@ -78,11 +78,13 @@ export default function App() {
     chunksRef.current = [];
     try {
       video.pause();
-      video.currentTime = start;
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('No se pudo posicionar el video.')), 10000);
-        video.addEventListener('seeked', () => { clearTimeout(timer); resolve(); }, { once: true });
-      });
+      if (Math.abs(video.currentTime - start) > 0.05) {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('No se pudo posicionar el video.')), 10000);
+          video.addEventListener('seeked', () => { clearTimeout(timer); resolve(); }, { once: true });
+          video.currentTime = start;
+        });
+      }
       const stream = capture.call(video);
       const recorder = new MediaRecorder(stream, { mimeType: mime });
       recorderRef.current = recorder;
