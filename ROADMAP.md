@@ -10,8 +10,11 @@ The project must remain usable without paid APIs, subscriptions, credits, or hos
 - [x] Basic trim and WebM export with browser MediaRecorder (requires browser support)
 
 ## Milestone 2 — Editing
-- [ ] Timeline with clip boundaries
-- [ ] Trim, split, reorder, and join clips
+- [x] Import multiple videos into a project clip queue
+- [x] Select and preview clips individually
+- [x] Reorder, duplicate, and remove clips
+- [x] Split a clip at the playback cursor into two editable segments
+- [ ] Join clips into one continuous export
 - [x] Manual subtitle editor with synchronized preview
 - [x] Import and export SubRip (.srt) subtitle files
 - [x] Burn subtitles into exported WebM using canvas capture (browser support required)
