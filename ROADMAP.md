@@ -14,7 +14,7 @@ The project must remain usable without paid APIs, subscriptions, credits, or hos
 - [x] Select and preview clips individually
 - [x] Reorder, duplicate, and remove clips
 - [x] Split a clip at the playback cursor into two editable segments
-- [ ] Join clips into one continuous export
+- [x] Join clips into one continuous WebM export in browser real time (audio capture depends on browser support)
 - [x] Manual subtitle editor with synchronized preview
 - [x] Import and export SubRip (.srt) subtitle files
 - [x] Burn subtitles into exported WebM using canvas capture (browser support required)
