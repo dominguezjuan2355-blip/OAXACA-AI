@@ -298,6 +298,90 @@ export default function App() {
     } catch (error) { setExporting(false); setPlaying(false); setMessage(error?.message || 'No se pudo exportar este video.'); }
   }
 
+  async function exportSequence() {
+    if (clipQueue.length < 2 || exporting) return;
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+      setMessage('Tu navegador no admite exportar una secuencia combinada. Prueba Chrome actualizado.');
+      return;
+    }
+    const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(type => MediaRecorder.isTypeSupported(type));
+    if (!mime) { setMessage('No hay un formato WebM compatible en este navegador.'); return; }
+    setExporting(true); setMessage('Uniendo clips en tiempo real. Mantén esta pestaña abierta…');
+    const canvas = document.createElement('canvas'); canvas.width = 1280; canvas.height = 720;
+    const ctx = canvas.getContext('2d');
+    const video = document.createElement('video'); video.playsInline = true; video.preload = 'auto';
+    video.volume = volume; video.playbackRate = playbackSpeed;
+    let sourceStream = null; let outputStream = null; let recorder = null; let raf = 0;
+    const chunks = [];
+    const waitEvent = (target, eventName) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Tiempo agotado al cargar uno de los clips.')), 15000);
+      target.addEventListener(eventName, () => { clearTimeout(timer); resolve(); }, { once: true });
+      target.addEventListener('error', () => { clearTimeout(timer); reject(new Error('No se pudo leer uno de los videos.')); }, { once: true });
+    });
+    try {
+      const first = clipQueue[0];
+      video.src = first.url; video.load();
+      await waitEvent(video, 'loadedmetadata');
+      sourceStream = video.captureStream ? video.captureStream() : video.mozCaptureStream?.();
+      if (!sourceStream) throw new Error('Este navegador no permite capturar el audio de los clips.');
+      outputStream = canvas.captureStream(30);
+      if (!muted) sourceStream.getAudioTracks().forEach(track => outputStream.addTrack(track));
+      recorder = new MediaRecorder(outputStream, { mimeType }); recorderRef.current = recorder;
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      const finished = new Promise((resolve, reject) => {
+        recorder.onerror = () => reject(new Error('Falló la grabación de la secuencia.'));
+        recorder.onstop = resolve;
+      });
+      const draw = () => {
+        if (video.readyState >= 2 && video.videoWidth) {
+          ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          const scale = Math.min(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
+          const w = video.videoWidth * scale, h = video.videoHeight * scale;
+          ctx.drawImage(video, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+        }
+        if (recorder?.state === 'recording') raf = requestAnimationFrame(draw);
+      };
+      recorder.start(250); raf = requestAnimationFrame(draw);
+      for (let index = 0; index < clipQueue.length; index++) {
+        const clip = clipQueue[index];
+        if (index > 0) {
+          const loaded = waitEvent(video, 'loadedmetadata');
+          video.src = clip.url; video.load(); await loaded;
+        }
+        const clipStart = Math.max(0, Number(clip.segmentStart) || 0);
+        const clipEnd = Math.min(video.duration, Number(clip.segmentEnd ?? clip.duration ?? video.duration));
+        if (!(clipEnd > clipStart)) continue;
+        video.currentTime = clipStart;
+        if (video.currentTime !== clipStart) await waitEvent(video, 'seeked');
+        await video.play();
+        await new Promise((resolve, reject) => {
+          const onTime = () => {
+            if (video.currentTime >= clipEnd) { video.pause(); video.removeEventListener('timeupdate', onTime); resolve(); }
+          };
+          video.addEventListener('timeupdate', onTime);
+          video.addEventListener('error', () => { video.removeEventListener('timeupdate', onTime); reject(new Error('Error reproduciendo un clip de la secuencia.')); }, { once: true });
+        });
+      }
+      video.pause();
+      if (recorder.state === 'recording') recorder.stop();
+      await finished;
+      const blob = new Blob(chunks, { type: mime });
+      const downloadUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a'); link.href = downloadUrl; link.download = 'oaxaca-ai-secuencia.webm';
+      document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
+      setMessage('Secuencia combinada exportada como WebM. Se unieron los clips en el orden de la lista.');
+    } catch (error) {
+      if (recorder?.state === 'recording') recorder.stop();
+      setMessage(error?.message || 'No se pudo unir la secuencia.');
+    } finally {
+      cancelAnimationFrame(raf);
+      outputStream?.getTracks().forEach(track => track.stop());
+      sourceStream?.getTracks().forEach(track => track.stop());
+      video.pause(); video.removeAttribute('src'); video.load();
+      setExporting(false); setPlaying(false);
+    }
+  }
+
   function saveProjectSettings() {
     const data = { app: 'OAXACA AI', version: '0.6.0', settings: { start, end, volume, playbackSpeed, aspectRatio, muted, mirror, rotation, brightness, contrast, saturation, fadeIn, fadeOut, overlayText, overlayPosition }, subtitles };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -355,12 +439,12 @@ export default function App() {
           <div className="timeline-card clip-queue-card">
             <div className="timeline-title"><div><Layers3 size={16}/><b>Secuencia de clips</b></div><span>{clipQueue.length} clips</span></div>
             <p className="editor-hint">Importa varios videos, selecciona cuál editar y organiza el orden de tu proyecto.</p>
-            <div className="queue-toolbar"><button className="secondary-button queue-add" onClick={() => inputRef.current?.click()}><Plus size={15}/> Añadir videos</button><button className="secondary-button queue-add" disabled={!file || end - start < 1 || currentTime <= start + .5 || currentTime >= end - .5} onClick={splitCurrentClip}><Scissors size={15}/> Dividir en el cursor</button></div>
+            <div className="queue-toolbar"><button className="secondary-button queue-add" onClick={() => inputRef.current?.click()}><Plus size={15}/> Añadir videos</button><button className="secondary-button queue-add" disabled={!file || end - start < 1 || currentTime <= start + .5 || currentTime >= end - .5} onClick={splitCurrentClip}><Scissors size={15}/> Dividir en el cursor</button><button className="primary-button queue-add" disabled={clipQueue.length < 2 || exporting} onClick={exportSequence}><Download size={15}/> {exporting ? "Exportando…" : "Unir y exportar"}</button></div>
             {clipQueue.length > 0 ? <div className="clip-queue-list">{clipQueue.map((clip,index) => <div key={clip.id} className={clip.id === selectedClipId ? 'queue-item selected' : 'queue-item'}>
               <button className="queue-select" onClick={() => selectClip(clip)}><span className="queue-index">{index + 1}</span><span className="queue-name">{clip.file.name}</span><small>{clip.segmentEnd !== null && clip.segmentEnd !== undefined ? `${fmt(clip.segmentStart || 0)}–${fmt(clip.segmentEnd)}` : clip.duration ? fmt(clip.duration) : 'Cargando…'}</small></button>
               <div className="queue-actions"><button title="Subir" disabled={index === 0} onClick={() => moveClip(index,-1)}><ChevronUp size={14}/></button><button title="Bajar" disabled={index === clipQueue.length - 1} onClick={() => moveClip(index,1)}><ChevronDown size={14}/></button><button title="Duplicar" onClick={() => duplicateClip(clip)}><Copy size={14}/></button><button title="Eliminar" onClick={() => removeClip(clip)}><Trash2 size={14}/></button></div>
             </div>)}</div> : <div className="track-empty">Aún no hay clips. Puedes agregar varios de una vez.</div>}
-            <p className="queue-note">Puedes organizar y editar cada clip por separado. La exportación combinada todavía está pendiente.</p>
+            <p className="queue-note">Puedes organizar y editar cada clip por separado. Usa «Unir y exportar» para crear un único WebM en el orden de la lista. La unión se procesa en tiempo real.</p>
           </div>
           <div className="timeline-card">
             <div className="timeline-title"><div><Scissors size={16}/><b>Recortar video</b></div><span>{file ? fmt(duration) + ' min:seg' : 'Sin clips'}</span></div>
