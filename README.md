@@ -6,7 +6,7 @@ OAXACA AI is a personal workspace for creating and editing videos without paid A
 
 ## Current status
 
-The starter studio now imports local videos, previews them, lets you choose start/end points, and exports the selected section as WebM using browser MediaRecorder (where supported). AI features remain planned until implemented and tested.
+The studio imports local videos, previews them, trims a selected section, and exports WebM using browser MediaRecorder (where supported). It also includes a manual subtitle editor with synchronized preview, SubRip (.srt) import, and .srt export. Subtitles are currently a separate file; they are not yet burned into the exported video. AI features remain planned until implemented and tested.
 
 ## Run locally
 
@@ -29,6 +29,6 @@ Open the local URL printed by Vite.
 
 ## Privacy
 
-The first editor version is designed to process selected video files in the browser. No upload service is included.
+Video playback, subtitle editing, and SRT parsing happen in the browser. No upload service is included.
 
 See [ROADMAP.md](ROADMAP.md) for planned milestones.
