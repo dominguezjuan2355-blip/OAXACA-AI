@@ -389,6 +389,14 @@ export default function App() {
           const scale = Math.min(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
           const w = video.videoWidth * scale, h = video.videoHeight * scale;
           ctx.drawImage(video, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+          if (textMaskEnabled) {
+            const mx = Math.round(canvas.width * maskX / 100), my = Math.round(canvas.height * maskY / 100);
+            const mw = Math.max(1, Math.min(canvas.width - mx, Math.round(canvas.width * maskWidth / 100)));
+            const mh = Math.max(1, Math.min(canvas.height - my, Math.round(canvas.height * maskHeight / 100)));
+            const patch = document.createElement('canvas'); patch.width = mw; patch.height = mh;
+            const patchCtx = patch.getContext('2d');
+            if (patchCtx) { patchCtx.filter = `blur(${maskBlur}px)`; patchCtx.drawImage(canvas, mx, my, mw, mh, -maskBlur, -maskBlur, mw + maskBlur * 2, mh + maskBlur * 2); ctx.save(); ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip(); ctx.drawImage(patch, mx, my, mw, mh); ctx.restore(); }
+          }
         }
         if (recorder?.state === 'recording') raf = requestAnimationFrame(draw);
       };
