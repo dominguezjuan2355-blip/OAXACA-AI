@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Aperture, AudioLines, Captions, Clapperboard, Download, Film, FolderOpen, Gauge, ImagePlus, Languages, Layers3, Scissors, Sparkles, Upload, WandSparkles, X, Play, Pause } from 'lucide-react';
+import { Aperture, AudioLines, Captions, Clapperboard, Download, Film, FolderOpen, Gauge, ImagePlus, Languages, Layers3, Scissors, Sparkles, Upload, WandSparkles, X, Pause, Plus, Trash2, FileText } from 'lucide-react';
 
 const tools = [
   { id: 'cut', label: 'Cortar video', icon: Scissors, note: 'Recorta un fragmento y expórtalo como WebM.' },
-  { id: 'captions', label: 'Subtítulos', icon: Captions, note: 'Generación local de subtítulos: próximamente.' },
+  { id: 'captions', label: 'Subtítulos', icon: Captions, note: 'Crea subtítulos manuales, importa SRT y expórtalos para compartir.' },
   { id: 'audio', label: 'Mejorar audio', icon: AudioLines, note: 'Procesamiento de audio: próximamente.' },
   { id: 'remove', label: 'Quitar objetos', icon: WandSparkles, note: 'Requiere modelos compatibles y hardware suficiente.' },
   { id: 'translate', label: 'Traducir', icon: Languages, note: 'Traducción local: próximamente.' },
@@ -11,6 +11,30 @@ const tools = [
 ];
 
 const fmt = (n) => Number.isFinite(n) ? new Date(n * 1000).toISOString().slice(14, 19) : '00:00';
+const stamp = (seconds) => {
+  const ms = Math.max(0, Math.round(seconds * 1000));
+  const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60, milli = ms % 1000;
+  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')},${String(milli).padStart(3,'0')}`;
+};
+const parseStamp = (value) => {
+  const match = value.trim().match(/^(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})$/);
+  if (!match) return NaN;
+  return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) + Number(match[4].padEnd(3,'0')) / 1000;
+};
+function parseSrt(source) {
+  const blocks = source.replace(/^\uFEFF/, '').trim().split(/\r?\n\s*\r?\n/);
+  const result = [];
+  for (const block of blocks) {
+    const lines = block.split(/\r?\n/);
+    const timeLine = lines.findIndex(line => line.includes('-->'));
+    if (timeLine < 0) continue;
+    const [from, to] = lines[timeLine].split('-->').map(part => part.trim().split(/\s+/)[0]);
+    const start = parseStamp(from), end = parseStamp(to);
+    const text = lines.slice(timeLine + 1).join('\n').trim();
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start && text) result.push({ id: crypto.randomUUID(), start, end, text });
+  }
+  return result.sort((a,b) => a.start - b.start);
+}
 
 export default function App() {
   const [file, setFile] = useState(null);
@@ -22,7 +46,13 @@ export default function App() {
   const [end, setEnd] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [subtitles, setSubtitles] = useState([]);
+  const [subtitleText, setSubtitleText] = useState('');
+  const [subtitleStart, setSubtitleStart] = useState(0);
+  const [subtitleEnd, setSubtitleEnd] = useState(3);
+  const [currentTime, setCurrentTime] = useState(0);
   const inputRef = useRef(null);
+  const srtRef = useRef(null);
   const videoRef = useRef(null);
   const recorderRef = useRef(null);
   const chunksRef = useRef([]);
@@ -40,42 +70,68 @@ export default function App() {
     }
     if (url) URL.revokeObjectURL(url);
     const nextUrl = URL.createObjectURL(selected);
-    setFile(selected);
-    setUrl(nextUrl);
-    setDuration(0);
-    setStart(0);
-    setEnd(0);
+    setFile(selected); setUrl(nextUrl); setDuration(0); setStart(0); setEnd(0); setCurrentTime(0);
     setMessage('Video cargado localmente. No se ha enviado a ningún servidor.');
   }
 
   function clearFile() {
     if (url) URL.revokeObjectURL(url);
-    setFile(null); setUrl(''); setDuration(0); setStart(0); setEnd(0);
+    setFile(null); setUrl(''); setDuration(0); setStart(0); setEnd(0); setSubtitles([]);
     if (inputRef.current) inputRef.current.value = '';
     setMessage('Agrega un video para comenzar.');
   }
 
   function onMetadata() {
     const d = videoRef.current?.duration || 0;
-    setDuration(d); setEnd(d);
+    setDuration(d); setEnd(d); setSubtitleEnd(Math.min(3, d));
+  }
+
+  function addSubtitle() {
+    const text = subtitleText.trim();
+    if (!text || subtitleStart < 0 || subtitleEnd <= subtitleStart || (duration && subtitleEnd > duration)) {
+      setMessage('Revisa el texto y los tiempos del subtítulo.');
+      return;
+    }
+    setSubtitles(items => [...items, { id: crypto.randomUUID(), start: Number(subtitleStart), end: Number(subtitleEnd), text }].sort((a,b) => a.start - b.start));
+    setSubtitleText('');
+    setMessage('Subtítulo agregado. Se mostrará al reproducir el video.');
+  }
+
+  async function importSrt(selected) {
+    if (!selected) return;
+    try {
+      const parsed = parseSrt(await selected.text());
+      if (!parsed.length) throw new Error('No encontré subtítulos SRT válidos en ese archivo.');
+      setSubtitles(parsed);
+      setMessage(`Se importaron ${parsed.length} subtítulos desde el archivo SRT.`);
+      setActiveTool('captions');
+    } catch (error) { setMessage(error.message || 'No se pudo leer el archivo SRT.'); }
+    if (srtRef.current) srtRef.current.value = '';
+  }
+
+  function downloadSrt() {
+    if (!subtitles.length) return;
+    const content = subtitles.map((item, index) => `${index + 1}\n${stamp(item.start)} --> ${stamp(item.end)}\n${item.text}`).join('\n\n') + '\n';
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const downloadUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = downloadUrl; a.download = (file?.name.replace(/\.[^.]+$/, '') || 'oaxaca-ai') + '.srt';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
+    setMessage('Archivo SRT descargado. Puedes usarlo junto al video.');
   }
 
   async function exportClip() {
     const video = videoRef.current;
     if (!video || !file || exporting) return;
     if (!Number.isFinite(end) || end <= start || start < 0 || end > duration) {
-      setMessage('Revisa el inicio y final del recorte.');
-      return;
+      setMessage('Revisa el inicio y final del recorte.'); return;
     }
     const capture = video.captureStream || video.mozCaptureStream;
     if (!capture || !window.MediaRecorder) {
-      setMessage('Tu navegador no permite exportar desde esta función. Prueba Chrome actualizado.');
-      return;
+      setMessage('Tu navegador no permite exportar desde esta función. Prueba Chrome actualizado.'); return;
     }
     const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
     if (!mime) { setMessage('Este navegador no ofrece un formato WebM compatible.'); return; }
-    setExporting(true); setMessage('Exportando en tiempo real. Mantén esta pestaña abierta…');
-    chunksRef.current = [];
+    setExporting(true); setMessage('Exportando en tiempo real. Mantén esta pestaña abierta…'); chunksRef.current = [];
     try {
       video.pause();
       if (Math.abs(video.currentTime - start) > 0.05) {
@@ -86,70 +142,71 @@ export default function App() {
         });
       }
       const stream = capture.call(video);
-      const recorder = new MediaRecorder(stream, { mimeType: mime });
-      recorderRef.current = recorder;
+      const recorder = new MediaRecorder(stream, { mimeType }); recorderRef.current = recorder;
       recorder.ondataavailable = e => { if (e.data.size) chunksRef.current.push(e.data); };
       recorder.onerror = () => { setMessage('Ocurrió un error durante la exportación.'); setExporting(false); };
       recorder.onstop = () => {
         const blob = new Blob(chunksRef.current, { type: mime });
         const downloadUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = downloadUrl; a.download = (file.name.replace(/\.[^.]+$/, '') || 'oaxaca-ai') + '-recorte.webm';
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
-        stream.getTracks().forEach(track => track.stop());
-        setExporting(false); setPlaying(false);
+        const a = document.createElement('a'); a.href = downloadUrl; a.download = (file.name.replace(/\.[^.]+$/, '') || 'oaxaca-ai') + '-recorte.webm';
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
+        stream.getTracks().forEach(track => track.stop()); setExporting(false); setPlaying(false);
         setMessage('¡Exportación terminada! Se descargó tu recorte en formato WebM.');
       };
       video.ontimeupdate = () => {
-        if (video.currentTime >= end) {
-          video.pause();
-          video.ontimeupdate = null;
-          if (recorder.state === 'recording') recorder.stop();
-        }
+        if (video.currentTime >= end) { video.pause(); video.ontimeupdate = null; if (recorder.state === 'recording') recorder.stop(); }
       };
-      recorder.start(250);
-      await video.play();
-      setPlaying(true);
-    } catch (error) {
-      setExporting(false); setPlaying(false);
-      setMessage(error?.message || 'No se pudo exportar este video.');
-    }
+      recorder.start(250); await video.play(); setPlaying(true);
+    } catch (error) { setExporting(false); setPlaying(false); setMessage(error?.message || 'No se pudo exportar este video.'); }
   }
 
   const active = tools.find(tool => tool.id === activeTool);
+  const visibleSubtitle = subtitles.find(item => currentTime >= item.start && currentTime <= item.end);
   return <main className="app-shell">
     <aside className="sidebar">
       <a className="brand" href="#"><span className="brand-mark"><Aperture size={22}/></span><span>OAXACA <b>AI</b><small>VIDEO STUDIO</small></span></a>
       <div className="side-label">ESPACIO DE TRABAJO</div>
       <button className="side-link selected"><Clapperboard size={18}/> Editor</button>
       <button className="side-link" onClick={() => setMessage('La biblioteca estará disponible en una siguiente versión.')}><FolderOpen size={18}/> Biblioteca</button>
-      <div className="side-bottom"><div className="privacy-card"><span className="privacy-dot"/> MODO LOCAL<small>Sin subir tus videos</small></div><div className="version">OAXACA AI · v0.2.0</div></div>
+      <div className="side-bottom"><div className="privacy-card"><span className="privacy-dot"/> MODO LOCAL<small>Sin subir tus videos</small></div><div className="version">OAXACA AI · v0.3.0</div></div>
     </aside>
     <section className="main-area">
       <header className="topbar"><div><div className="eyebrow">TU CREATIVIDAD, SIN SUSCRIPCIONES</div><h1>Estudio de video</h1></div><div className="top-actions"><span className="free-pill">100% SIN COSTO</span><button className="icon-button" title="Proyecto"><Layers3 size={18}/></button></div></header>
       <div className="workspace">
         <section className="preview-column">
           <div className="section-heading"><div><span className="eyebrow">LIENZO</span><h2>Vista previa</h2></div>{file && <button className="text-button" onClick={clearFile}><X size={15}/> Quitar video</button>}</div>
-          <div className="preview-stage">{url ? <video ref={videoRef} src={url} controls playsInline className="video-preview" onLoadedMetadata={onMetadata} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}/> : <div className="empty-state"><div className="upload-icon"><Film size={30}/></div><h3>Tu próximo video empieza aquí</h3><p>Importa un video desde tu dispositivo para editarlo sin subirlo a internet.</p><button className="primary-button" onClick={() => inputRef.current?.click()}><Upload size={17}/> Importar video</button><span className="format-hint">Formatos compatibles con tu navegador</span></div>}</div>
+          <div className="preview-stage">{url ? <div className="video-wrap"><video ref={videoRef} src={url} controls playsInline className="video-preview" onLoadedMetadata={onMetadata} onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}/>{visibleSubtitle && <div className="subtitle-preview">{visibleSubtitle.text}</div>}</div> : <div className="empty-state"><div className="upload-icon"><Film size={30}/></div><h3>Tu próximo video empieza aquí</h3><p>Importa un video desde tu dispositivo para editarlo sin subirlo a internet.</p><button className="primary-button" onClick={() => inputRef.current?.click()}><Upload size={17}/> Importar video</button><span className="format-hint">Formatos compatibles con tu navegador</span></div>}</div>
           <div className="status-line"><span className="status-dot"/>{message}</div>
           <input ref={inputRef} type="file" accept="video/*" hidden onChange={e => loadFile(e.target.files?.[0])}/>
+          <input ref={srtRef} type="file" accept=".srt,text/plain" hidden onChange={e => importSrt(e.target.files?.[0])}/>
           <div className="timeline-card">
             <div className="timeline-title"><div><Scissors size={16}/><b>Recortar video</b></div><span>{file ? fmt(duration) + ' min:seg' : 'Sin clips'}</span></div>
             {file ? <div className="trim-controls">
               <label>INICIO <input type="number" min="0" max={Math.max(0,duration)} step="0.1" value={start} onChange={e => setStart(Math.max(0,Math.min(Number(e.target.value),duration)))}/> <small>seg</small></label>
               <label>FINAL <input type="number" min="0" max={duration} step="0.1" value={end} onChange={e => setEnd(Math.max(0,Math.min(Number(e.target.value),duration)))}/> <small>seg</small></label>
               <button className="secondary-button export-button" disabled={exporting || end <= start} onClick={exportClip}>{exporting ? <><Pause size={15}/> Exportando…</> : <><Download size={15}/> Exportar recorte</>}</button>
-              <p>Duración del recorte: {Math.max(0,end-start).toFixed(1)} segundos. La exportación se realiza en tiempo real y genera WebM.</p>
+              <p>Duración del recorte: {Math.max(0,end-start).toFixed(1)} segundos. Exportación WebM en tiempo real.</p>
             </div> : <div className="track-empty">Importa un video para activar el recorte.</div>}
+          </div>
+          <div className="timeline-card subtitle-editor">
+            <div className="timeline-title"><div><Captions size={16}/><b>Editor de subtítulos</b></div><span>{subtitles.length} pistas</span></div>
+            <p className="editor-hint">Agrega texto con tiempos o importa un archivo .srt. La vista previa se sincroniza con el video.</p>
+            <textarea value={subtitleText} onChange={e => setSubtitleText(e.target.value)} placeholder="Escribe aquí el subtítulo…" rows="2"/>
+            <div className="subtitle-times">
+              <label>DESDE (seg)<input type="number" min="0" step="0.1" value={subtitleStart} onChange={e => setSubtitleStart(Number(e.target.value))}/></label>
+              <label>HASTA (seg)<input type="number" min="0" step="0.1" value={subtitleEnd} onChange={e => setSubtitleEnd(Number(e.target.value))}/></label>
+            </div>
+            <div className="subtitle-actions"><button className="secondary-button" onClick={addSubtitle}><Plus size={15}/> Agregar subtítulo</button><button className="secondary-button" onClick={() => srtRef.current?.click()}><FileText size={15}/> Importar SRT</button><button className="secondary-button" disabled={!subtitles.length} onClick={downloadSrt}><Download size={15}/> Descargar SRT</button></div>
+            {subtitles.length > 0 && <div className="subtitle-list">{subtitles.map((item,index) => <div className="subtitle-row" key={item.id}><span>{fmt(item.start)}–{fmt(item.end)}</span><p>{item.text}</p><button title="Eliminar subtítulo" onClick={() => setSubtitles(items => items.filter(entry => entry.id !== item.id))}><Trash2 size={15}/></button></div>)}</div>}
+            <p className="editor-hint">Nota: por ahora los subtítulos se previsualizan y se descargan como .srt separado; todavía no se incrustan dentro del video exportado.</p>
           </div>
         </section>
         <aside className="tools-column">
           <div className="section-heading"><div><span className="eyebrow">CAJA DE HERRAMIENTAS</span><h2>Herramientas IA</h2></div><Sparkles size={19} className="sparkle"/></div>
           <div className="tool-grid">{tools.map(({id,label,icon:Icon}) => <button key={id} className={activeTool===id?'tool-card active':'tool-card'} onClick={() => setActiveTool(id)}><span className="tool-icon"><Icon size={19}/></span><span>{label}</span></button>)}</div>
-          <div className="tool-detail"><div className="detail-icon"><active.icon size={20}/></div><span className="eyebrow">HERRAMIENTA SELECCIONADA</span><h3>{active.label}</h3><p>{active.note}</p><button className="secondary-button" disabled>{activeTool === 'cut' ? 'Usa los controles de recorte' : 'Próximamente'}</button></div>
+          <div className="tool-detail"><div className="detail-icon"><active.icon size={20}/></div><span className="eyebrow">HERRAMIENTA SELECCIONADA</span><h3>{active.label}</h3><p>{active.note}</p><button className="secondary-button" disabled>{activeTool === 'cut' ? 'Usa los controles de recorte' : activeTool === 'captions' ? 'Editor disponible abajo' : 'Próximamente'}</button></div>
           <div className="coming-card"><ImagePlus size={18}/><div><b>Generación de video</b><span>En investigación · modelos abiertos</span></div></div>
-          <div className="coming-card"><AudioLines size={18}/><div><b>Audio y subtítulos IA</b><span>Próximos módulos</span></div></div>
+          <div className="coming-card"><AudioLines size={18}/><div><b>Audio y subtítulos IA</b><span>Subtítulos manuales + SRT ya disponibles</span></div></div>
         </aside>
       </div>
       <footer className="footer"><span>OAXACA AI · Hecho para crear, no para cobrar.</span><span>Procesamiento local primero <i>●</i></span></footer>
