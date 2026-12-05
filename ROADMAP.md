@@ -24,6 +24,12 @@ The project must remain usable without paid APIs, subscriptions, credits, or hos
 - [x] Export in original, 16:9, 9:16, or 1:1 canvas (letterboxed, no crop)
 - [x] Basic audio controls
 - [ ] Export with selectable resolution and codec
+- [x] Mute original audio in export
+- [x] Horizontal mirror and 90° rotation controls
+- [x] Brightness, contrast, and saturation filters
+- [x] Fade-in and fade-out effects during export
+- [x] Save a video frame as PNG
+- [x] Save and reload project settings and subtitle metadata as JSON
 
 ## Milestone 3 — AI assistance
 - [ ] Speech transcription and subtitle generation with an open model
